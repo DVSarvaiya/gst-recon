@@ -1,33 +1,47 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg-page: #f8fafc;
   --bg-surface: #ffffff;
   --bg-muted: #f1f5f9;
   --text-primary: #0f172a;
   --text-secondary: #475569;
-  --border-color: #e2e8f0;
+  --border-color: #cbd5e1;
   --accent: #0f766e;
   --accent-fg: #ffffff;
 }
 
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --bg-page: #090d16;
   --bg-surface: #111827;
   --bg-muted: #1e293b;
   --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  --border-color: #1f2937;
+  --text-secondary: #cbd5e1;
+  --border-color: #334155;
   --accent: #14b8a6;
   --accent-fg: #042f2e;
+}
+
+html {
+  font-size: 16px;
 }
 
 body {
   background-color: var(--bg-page);
   color: var(--text-primary);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
   margin: 0;
+}
+
+input,
+select,
+textarea {
+  color: var(--text-primary);
 }
 
 :where(a:any-link, button, input, select, textarea):focus-visible {

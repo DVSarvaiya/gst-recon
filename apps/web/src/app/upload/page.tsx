@@ -86,8 +86,8 @@ export default function UploadWizardPage() {
   const selectedTemplate = templates.find((t) => String(t.id) === templateId);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <h1 className="text-2xl font-bold">Upload Wizard</h1>
+    <div className="mx-auto max-w-5xl space-y-6">
+      <h1 className="text-2xl sm:text-3xl font-bold">Upload Wizard</h1>
 
       <form
         onSubmit={handleRun}
@@ -105,7 +105,7 @@ export default function UploadWizardPage() {
               value={period}
               onChange={(e) => setPeriod(e.target.value)}
               required
-              className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+              className="mt-1.5 w-full rounded-md border px-3.5 py-2 text-sm sm:text-base"
               style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-page)" }}
             />
           </div>
@@ -118,7 +118,7 @@ export default function UploadWizardPage() {
               id="mapping-template"
               value={templateId}
               onChange={(e) => setTemplateId(e.target.value)}
-              className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+              className="mt-1.5 w-full rounded-md border px-3.5 py-2 text-sm sm:text-base"
               style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-page)" }}
             >
               {templates.map((t) => (
@@ -131,11 +131,14 @@ export default function UploadWizardPage() {
         </div>
 
         {selectedTemplate && (
-          <div className="rounded-lg border p-3 text-xs" style={{ borderColor: "var(--border-color)" }}>
-            <div className="font-semibold mb-1">Mapping Preview ({selectedTemplate.name})</div>
+          <div className="rounded-lg border p-4 text-sm" style={{ borderColor: "var(--border-color)" }}>
+            <div className="font-semibold mb-2">Mapping Preview ({selectedTemplate.name})</div>
             <div className="flex flex-wrap gap-2">
               {Object.entries(selectedTemplate.column_map).map(([src, dst]) => (
-                <span key={src} className="rounded bg-slate-100 px-2 py-0.5 dark:bg-slate-800">
+                <span
+                  key={src}
+                  className="rounded bg-slate-100 px-2.5 py-1 text-xs sm:text-sm text-slate-800 dark:bg-slate-800 dark:text-slate-200"
+                >
                   {src} → {dst}
                 </span>
               ))}
@@ -153,7 +156,7 @@ export default function UploadWizardPage() {
               type="file"
               accept=".csv,.xlsx,.xls"
               onChange={(e) => setBooksFile(e.target.files?.[0] || null)}
-              className="mt-1 block w-full text-sm"
+              className="mt-1.5 block w-full text-sm"
             />
           </div>
 
@@ -166,7 +169,7 @@ export default function UploadWizardPage() {
               type="file"
               accept=".json"
               onChange={(e) => setG2bFile(e.target.files?.[0] || null)}
-              className="mt-1 block w-full text-sm"
+              className="mt-1.5 block w-full text-sm"
             />
           </div>
         </div>
@@ -174,7 +177,7 @@ export default function UploadWizardPage() {
         <button
           type="submit"
           disabled={running}
-          className="rounded-md bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+          className="rounded-md bg-teal-700 px-6 py-2.5 text-sm sm:text-base font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
         >
           {running ? "Parsing & Matching..." : "Upload & Run Reconciliation"}
         </button>
@@ -182,7 +185,7 @@ export default function UploadWizardPage() {
 
       {statusLog.length > 0 && (
         <div
-          className="rounded-xl border p-4 text-sm space-y-1"
+          className="rounded-xl border p-4 text-sm sm:text-base space-y-1"
           role="status"
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
         >
@@ -193,9 +196,9 @@ export default function UploadWizardPage() {
       )}
 
       {errors.length > 0 && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
           <div className="font-semibold mb-1">Validation Warnings ({errors.length})</div>
-          <ul className="list-disc pl-4 space-y-0.5">
+          <ul className="list-disc pl-5 space-y-1">
             {errors.slice(0, 10).map((e, i) => (
               <li key={i}>
                 Row {e.row} ({e.field}): {e.message}

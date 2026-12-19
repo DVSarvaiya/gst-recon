@@ -55,17 +55,17 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="mx-auto max-w-lg space-y-6 py-8">
+    <div className="mx-auto max-w-xl space-y-6 py-8">
       <div
-        className="rounded-xl border p-6 shadow-sm"
+        className="rounded-xl border p-6 sm:p-8 shadow-sm"
         style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
       >
-        <h1 className="text-2xl font-bold">Sign in to workspace</h1>
-        <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
+        <h1 className="text-2xl sm:text-3xl font-bold">Sign in to workspace</h1>
+        <p className="mt-1.5 text-sm sm:text-base" style={{ color: "var(--text-secondary)" }}>
           Select a seeded demo persona or sign in with your tenant credentials.
         </p>
 
-        <form onSubmit={onSubmit} className="mt-5 space-y-4">
+        <form onSubmit={onSubmit} className="mt-6 space-y-4">
           <div>
             <label htmlFor="login-email" className="block text-sm font-medium">
               Email
@@ -77,7 +77,7 @@ export default function LoginPage() {
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+              className="mt-1.5 w-full rounded-md border px-3.5 py-2.5 text-sm sm:text-base"
               style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-page)" }}
             />
           </div>
@@ -93,13 +93,13 @@ export default function LoginPage() {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+              className="mt-1.5 w-full rounded-md border px-3.5 py-2.5 text-sm sm:text-base"
               style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-page)" }}
             />
           </div>
 
           {error && (
-            <p role="alert" className="text-sm font-medium text-rose-600">
+            <p role="alert" className="text-sm font-medium text-rose-700 dark:text-rose-400">
               {error}
             </p>
           )}
@@ -107,7 +107,7 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+            className="w-full rounded-md bg-teal-700 px-4 py-2.5 text-base font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
           >
             {loading ? "Signing in..." : "Sign in"}
           </button>
@@ -115,13 +115,13 @@ export default function LoginPage() {
       </div>
 
       <div
-        className="rounded-xl border p-5"
+        className="rounded-xl border p-6"
         style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
       >
         <h2 className="text-sm font-semibold uppercase tracking-wide" style={{ color: "var(--text-secondary)" }}>
           One-click Demo Personas (Password: demo1234)
         </h2>
-        <div className="mt-3 space-y-2">
+        <div className="mt-3 space-y-2.5">
           {DEMO_ACCOUNTS.map((acc) => (
             <button
               key={acc.email}
@@ -131,11 +131,11 @@ export default function LoginPage() {
                 setPassword("demo1234");
                 void submitLogin(acc.email, "demo1234");
               }}
-              className="w-full rounded-lg border p-3 text-left transition hover:border-teal-600"
+              className="w-full rounded-lg border p-3.5 text-left transition hover:border-teal-600 hover:bg-slate-50 dark:hover:bg-slate-800/60"
               style={{ borderColor: "var(--border-color)" }}
             >
-              <div className="font-medium text-sm">{acc.label}</div>
-              <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
+              <div className="font-semibold text-base">{acc.label}</div>
+              <div className="text-sm" style={{ color: "var(--text-secondary)" }}>
                 {acc.email} — {acc.role}
               </div>
             </button>

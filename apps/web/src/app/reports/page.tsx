@@ -35,11 +35,13 @@ export default function ReportsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5">
-      <h1 className="text-2xl font-bold">Audit Trail &amp; Filing Reports</h1>
-      <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-        Export audit-ready reconciliation workbooks (Excel with decision log) and ITC summary PDFs.
-      </p>
+    <div className="mx-auto max-w-4xl space-y-5">
+      <div>
+        <h1 className="text-2xl sm:text-3xl font-bold">Audit Trail &amp; Filing Reports</h1>
+        <p className="mt-1 text-sm sm:text-base" style={{ color: "var(--text-secondary)" }}>
+          Export audit-ready reconciliation workbooks (Excel with decision log) and ITC summary PDFs.
+        </p>
+      </div>
 
       <div
         className="grid gap-4 sm:grid-cols-2 rounded-xl border p-6"
@@ -49,7 +51,7 @@ export default function ReportsPage() {
           type="button"
           disabled={!reconId}
           onClick={() => void download("xlsx")}
-          className="rounded-lg bg-teal-700 px-4 py-3 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+          className="rounded-lg bg-teal-700 px-5 py-3.5 text-sm sm:text-base font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
         >
           Download Reconciliation Workbook (.xlsx)
         </button>
@@ -58,7 +60,7 @@ export default function ReportsPage() {
           type="button"
           disabled={!reconId}
           onClick={() => void download("pdf")}
-          className="rounded-lg border px-4 py-3 text-sm font-semibold hover:border-teal-600 disabled:opacity-50"
+          className="rounded-lg border px-5 py-3.5 text-sm sm:text-base font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
           style={{ borderColor: "var(--border-color)" }}
         >
           Download ITC Summary (.pdf)

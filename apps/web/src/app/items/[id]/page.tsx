@@ -98,7 +98,7 @@ export default function InvoiceDetailPage() {
   };
 
   if (!item) {
-    return <div className="py-8 text-sm">Loading invoice detail...</div>;
+    return <div className="py-8 text-base">Loading invoice detail...</div>;
   }
 
   const b = item.book_invoice;
@@ -123,10 +123,10 @@ export default function InvoiceDetailPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <Link href="/review" className="text-xs font-medium text-teal-700 hover:underline">
+          <Link href="/review" className="text-sm font-medium text-teal-700 hover:underline dark:text-teal-400">
             ← Back to Review Queue
           </Link>
-          <h1 className="mt-1 text-2xl font-bold">
+          <h1 className="mt-1 text-2xl sm:text-3xl font-bold">
             Invoice {b?.inv_no_raw || g?.inv_no_raw} · {b?.supplier_name || g?.supplier_name}
           </h1>
         </div>
@@ -138,23 +138,23 @@ export default function InvoiceDetailPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Left: Side-by-side comparison + Activity */}
-        <div className="space-y-4">
+        <div className="space-y-5">
           <section
-            className="rounded-xl border p-5"
+            className="rounded-xl border p-6"
             style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
           >
             <h2 className="text-sm font-semibold uppercase tracking-wide" style={{ color: "var(--text-secondary)" }}>
               Side-by-Side Comparison
             </h2>
 
-            <div className="table-wrapper mt-3">
-              <table className="w-full text-sm border-collapse">
+            <div className="table-wrapper mt-4">
+              <table className="w-full text-sm sm:text-[15px] border-collapse">
                 <caption className="visually-hidden">Purchase register vs GSTR-2B fields</caption>
                 <thead>
                   <tr className="border-b" style={{ borderColor: "var(--border-color)" }}>
-                    <th scope="col" className="py-2 text-left">Field</th>
-                    <th scope="col" className="py-2 text-left">Purchase Register</th>
-                    <th scope="col" className="py-2 text-left">GSTR-2B</th>
+                    <th scope="col" className="py-2.5 text-left font-semibold">Field</th>
+                    <th scope="col" className="py-2.5 text-left font-semibold">Purchase Register</th>
+                    <th scope="col" className="py-2.5 text-left font-semibold">GSTR-2B</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -163,32 +163,32 @@ export default function InvoiceDetailPage() {
                     const rowCls = !differs
                       ? ""
                       : r.kind === "format"
-                        ? "bg-amber-50 dark:bg-amber-950/30"
-                        : "bg-rose-50 dark:bg-rose-950/30";
+                        ? "bg-amber-50 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100"
+                        : "bg-rose-50 text-rose-950 dark:bg-rose-950/40 dark:text-rose-100";
                     return (
                       <tr key={r.label} className={`border-b ${rowCls}`} style={{ borderColor: "var(--border-color)" }}>
-                        <th scope="row" className="py-2 pr-3 font-medium text-left">{r.label}</th>
-                        <td className="py-2 pr-3 font-mono text-xs">{r.book || "—"}</td>
-                        <td className="py-2 font-mono text-xs">{r.g2b || "—"}</td>
+                        <th scope="row" className="py-2.5 pr-3 font-medium text-left">{r.label}</th>
+                        <td className="py-2.5 pr-3 font-mono text-sm">{r.book || "—"}</td>
+                        <td className="py-2.5 font-mono text-sm">{r.g2b || "—"}</td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
             </div>
-            <p className="mt-2 text-xs" style={{ color: "var(--text-secondary)" }}>
+            <p className="mt-3 text-sm" style={{ color: "var(--text-secondary)" }}>
               Yellow = formatting difference · Red = value or presence difference
             </p>
           </section>
 
           <section
-            className="rounded-xl border p-5"
+            className="rounded-xl border p-6"
             style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
           >
             <h2 className="text-sm font-semibold uppercase tracking-wide" style={{ color: "var(--text-secondary)" }}>
               Activity Timeline
             </h2>
-            <ul className="mt-3 space-y-2 text-xs">
+            <ul className="mt-3 space-y-2 text-sm">
               <li>• Matcher flagged as <strong>{item.type.replaceAll("_", " ")}</strong> (confidence {Math.round(item.confidence * 100)}%)</li>
               {item.latest_agent_run && (
                 <li>
@@ -207,7 +207,7 @@ export default function InvoiceDetailPage() {
 
         {/* Right: AI Analysis SSE Panel + Human Approval */}
         <section
-          className="rounded-xl border p-5 space-y-4"
+          className="rounded-xl border p-6 space-y-4"
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
         >
           <div className="flex items-center justify-between gap-2">
@@ -218,18 +218,18 @@ export default function InvoiceDetailPage() {
               type="button"
               onClick={() => void runAnalysis()}
               disabled={streaming}
-              className="rounded-md bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+              className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
               {streaming ? "Streaming..." : diagnosis ? "Re-run Analysis" : "Run AI Analysis"}
             </button>
           </div>
 
           {toolCalls.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {toolCalls.map((tc, idx) => (
                 <span
                   key={idx}
-                  className="rounded bg-slate-100 px-2 py-0.5 text-xs font-mono dark:bg-slate-800"
+                  className="rounded bg-slate-100 px-2.5 py-1 text-xs sm:text-sm font-mono text-slate-800 dark:bg-slate-800 dark:text-slate-200"
                 >
                   tool: {String(tc.tool || "read")}
                 </span>
@@ -238,26 +238,26 @@ export default function InvoiceDetailPage() {
           )}
 
           {diagnosis ? (
-            <div className="space-y-3">
-              <div className="rounded-lg border border-teal-200 bg-teal-50/70 p-3 dark:border-teal-900 dark:bg-teal-950/30">
-                <div className="text-sm font-semibold">
+            <div className="space-y-4">
+              <div className="rounded-lg border border-teal-200 bg-teal-50/70 p-4 text-slate-900 dark:border-teal-800 dark:bg-teal-950/40 dark:text-slate-100">
+                <div className="text-base font-semibold">
                   Likely cause: {diagnosis.root_cause.replaceAll("_", " ")} (confidence {diagnosis.confidence.toFixed(2)})
                 </div>
-                <p className="mt-1 text-sm">{diagnosis.explanation}</p>
+                <p className="mt-1.5 text-sm sm:text-base">{diagnosis.explanation}</p>
               </div>
 
               <div>
-                <h3 className="text-xs font-semibold uppercase" style={{ color: "var(--text-secondary)" }}>
+                <h3 className="text-xs sm:text-sm font-semibold uppercase" style={{ color: "var(--text-secondary)" }}>
                   Recommended Action
                 </h3>
-                <p className="mt-1 text-sm">{diagnosis.recommended_action}</p>
+                <p className="mt-1 text-sm sm:text-base">{diagnosis.recommended_action}</p>
               </div>
 
               <div>
-                <h3 className="text-xs font-semibold uppercase" style={{ color: "var(--text-secondary)" }}>
+                <h3 className="text-xs sm:text-sm font-semibold uppercase" style={{ color: "var(--text-secondary)" }}>
                   Grounded Sources
                 </h3>
-                <ul className="mt-1 space-y-1 text-xs">
+                <ul className="mt-1 space-y-1.5 text-sm">
                   {diagnosis.citations.map((c, idx) => (
                     <li key={idx}>• {c}</li>
                   ))}
@@ -270,13 +270,13 @@ export default function InvoiceDetailPage() {
               </div>
             </div>
           ) : (
-            <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+            <p className="text-sm sm:text-base" style={{ color: "var(--text-secondary)" }}>
               Click &ldquo;Run AI Analysis&rdquo; to invoke the Investigator, Policy RAG, and Communicator agents.
             </p>
           )}
 
           <div>
-            <label htmlFor="email-draft" className="block text-xs font-semibold uppercase" style={{ color: "var(--text-secondary)" }}>
+            <label htmlFor="email-draft" className="block text-xs sm:text-sm font-semibold uppercase" style={{ color: "var(--text-secondary)" }}>
               Draft Email / Internal Note (Editable — never auto-sent)
             </label>
             <textarea
@@ -284,42 +284,42 @@ export default function InvoiceDetailPage() {
               rows={6}
               value={emailDraft}
               onChange={(e) => setEmailDraft(e.target.value)}
-              className="mt-1 w-full rounded-md border p-2.5 text-sm font-mono"
+              className="mt-1.5 w-full rounded-md border p-3 text-sm sm:text-[15px] font-mono"
               style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-page)" }}
             />
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2.5">
             <button
               type="button"
               onClick={() => void submitDecision("approve")}
-              className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
+              className="rounded-md bg-emerald-700 px-4 py-2 text-sm sm:text-base font-semibold text-white hover:bg-emerald-800"
             >
               Approve
             </button>
             <button
               type="button"
               onClick={() => void submitDecision("edit")}
-              className="rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700"
+              className="rounded-md bg-amber-600 px-4 py-2 text-sm sm:text-base font-semibold text-white hover:bg-amber-700"
             >
               Save Edited Draft
             </button>
             <button
               type="button"
               onClick={() => void submitDecision("reject")}
-              className="rounded-md border border-rose-500 px-4 py-2 text-sm font-semibold text-rose-600 hover:bg-rose-50"
+              className="rounded-md border border-rose-500 px-4 py-2 text-sm sm:text-base font-semibold text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40"
             >
               Reject
             </button>
           </div>
 
           {actionStatus && (
-            <div role="status" className="text-xs font-medium text-teal-700 dark:text-teal-400">
+            <div role="status" className="text-sm font-medium text-teal-700 dark:text-teal-300">
               {actionStatus}
             </div>
           )}
 
-          <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+          <p className="text-xs sm:text-sm" style={{ color: "var(--text-secondary)" }}>
             Disclaimer: Reference material only, not tax advice; verify with a qualified professional.
           </p>
         </section>

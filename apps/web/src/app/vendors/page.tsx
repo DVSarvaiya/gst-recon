@@ -14,10 +14,10 @@ export default function VendorsPage() {
   }, []);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold">Vendor Compliance</h1>
-        <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+        <h1 className="text-2xl sm:text-3xl font-bold">Vendor Compliance</h1>
+        <p className="mt-1 text-sm sm:text-base" style={{ color: "var(--text-secondary)" }}>
           Per-supplier unfiled months, open discrepancies, and ITC at risk.
         </p>
       </div>
@@ -29,18 +29,21 @@ export default function VendorsPage() {
         className="table-wrapper rounded-xl border"
         style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
       >
-        <table className="w-full text-left text-sm border-collapse">
+        <table className="w-full text-left text-sm sm:text-[15px] border-collapse">
           <caption id="vendors-table-caption" className="visually-hidden">
             Supplier GST compliance list
           </caption>
-          <thead className="border-b" style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-muted)" }}>
+          <thead
+            className="border-b"
+            style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-muted)" }}
+          >
             <tr>
-              <th scope="col" className="px-4 py-2.5">Supplier</th>
-              <th scope="col" className="px-4 py-2.5">GSTIN</th>
-              <th scope="col" className="px-4 py-2.5">Months Unfiled</th>
-              <th scope="col" className="px-4 py-2.5">Open Items</th>
-              <th scope="col" className="px-4 py-2.5">Awaiting Vendor</th>
-              <th scope="col" className="px-4 py-2.5">ITC at Risk</th>
+              <th scope="col" className="px-4 py-3 font-semibold">Supplier</th>
+              <th scope="col" className="px-4 py-3 font-semibold">GSTIN</th>
+              <th scope="col" className="px-4 py-3 font-semibold">Months Unfiled</th>
+              <th scope="col" className="px-4 py-3 font-semibold">Open Items</th>
+              <th scope="col" className="px-4 py-3 font-semibold">Awaiting Vendor</th>
+              <th scope="col" className="px-4 py-3 font-semibold">ITC at Risk</th>
             </tr>
           </thead>
           <tbody>
@@ -48,24 +51,24 @@ export default function VendorsPage() {
               const unfiled = v.filing_history?.months_unfiled || 0;
               return (
                 <tr key={v.id} className="border-b" style={{ borderColor: "var(--border-color)" }}>
-                  <td className="px-4 py-2.5 font-medium">{v.name}</td>
-                  <td className="px-4 py-2.5 font-mono text-xs">{v.gstin}</td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-4 py-3 font-semibold">{v.name}</td>
+                  <td className="px-4 py-3 font-mono text-sm">{v.gstin}</td>
+                  <td className="px-4 py-3">
                     <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                      className={`rounded-full px-2.5 py-0.5 text-sm font-semibold ${
                         unfiled >= 2
-                          ? "bg-rose-100 text-rose-800"
+                          ? "bg-rose-100 text-rose-900 dark:bg-rose-900/60 dark:text-rose-200"
                           : unfiled === 1
-                            ? "bg-amber-100 text-amber-800"
-                            : "bg-emerald-100 text-emerald-800"
+                            ? "bg-amber-100 text-amber-900 dark:bg-amber-900/60 dark:text-amber-200"
+                            : "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/60 dark:text-emerald-200"
                       }`}
                     >
                       {unfiled} mo
                     </span>
                   </td>
-                  <td className="px-4 py-2.5">{v.open_discrepancies}</td>
-                  <td className="px-4 py-2.5">{v.awaiting_vendor}</td>
-                  <td className="px-4 py-2.5 font-semibold">
+                  <td className="px-4 py-3">{v.open_discrepancies}</td>
+                  <td className="px-4 py-3">{v.awaiting_vendor}</td>
+                  <td className="px-4 py-3 font-semibold">
                     Rs {Number(v.amount_at_risk).toLocaleString("en-IN")}
                   </td>
                 </tr>

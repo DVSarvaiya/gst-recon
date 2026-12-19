@@ -23,7 +23,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const saved = localStorage.getItem("gst_recon_theme");
-    const isDark = saved === "dark";
+    const prefersDark =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const isDark = saved ? saved === "dark" : prefersDark;
     setDark(isDark);
     document.documentElement.dataset.theme = isDark ? "dark" : "light";
   }, []);
@@ -45,19 +48,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </a>
 
       <header
-        className="border-b px-4 py-3 sticky top-0 z-30"
+        className="border-b sticky top-0 z-30"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-color)",
         }}
       >
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <Link href="/" className="text-lg font-bold tracking-tight">
+        <div className="mx-auto flex w-full max-w-[1680px] flex-wrap xl:flex-nowrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-3 shrink-0">
+            <Link
+              href="/"
+              className="text-xl font-bold tracking-tight text-slate-900 dark:text-white"
+            >
               GST Recon AI
             </Link>
             {user && (
-              <span className="rounded-md bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-800 dark:bg-teal-950 dark:text-teal-300">
+              <span className="rounded-md bg-teal-50 px-2.5 py-1 text-xs sm:text-sm font-medium text-teal-900 dark:bg-teal-950 dark:text-teal-200">
                 {user.tenant_name} · {user.role}
               </span>
             )}
@@ -74,10 +80,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   key={item.href}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors min-h-[36px] inline-flex items-center ${
+                  className={`rounded-md px-3 py-2 text-sm font-medium transition-colors min-h-[38px] inline-flex items-center whitespace-nowrap ${
                     active
                       ? "bg-teal-700 text-white"
-                      : "hover:bg-slate-100 dark:hover:bg-slate-800"
+                      : "text-slate-700 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
                   }`}
                 >
                   {item.label}
@@ -86,11 +92,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={toggleTheme}
-              className="rounded-md border px-2.5 py-1.5 text-xs font-medium min-h-[36px]"
+              className="rounded-md border px-3 py-2 text-sm font-medium min-h-[38px] text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
               style={{ borderColor: "var(--border-color)" }}
             >
               {dark ? "Light mode" : "Dark mode"}
@@ -99,7 +105,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={logout}
-                className="rounded-md border px-2.5 py-1.5 text-xs font-medium min-h-[36px]"
+                className="rounded-md border px-3 py-2 text-sm font-medium min-h-[38px] text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
                 style={{ borderColor: "var(--border-color)" }}
               >
                 Sign out ({user.name.split(" ")[0]})
@@ -107,7 +113,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : (
               <Link
                 href="/login"
-                className="rounded-md bg-teal-700 px-3 py-1.5 text-xs font-medium text-white min-h-[36px] inline-flex items-center"
+                className="rounded-md bg-teal-700 px-3.5 py-2 text-sm font-medium text-white hover:bg-teal-800 min-h-[38px] inline-flex items-center whitespace-nowrap"
               >
                 Sign in
               </Link>
@@ -116,12 +122,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto w-full max-w-[1680px] flex-1 px-4 py-6 sm:px-6 lg:px-8"
+      >
         {children}
       </main>
 
       <footer
-        className="border-t px-4 py-3 text-center text-xs"
+        className="border-t px-4 py-3.5 text-center text-sm"
         style={{
           borderColor: "var(--border-color)",
           color: "var(--text-secondary)",

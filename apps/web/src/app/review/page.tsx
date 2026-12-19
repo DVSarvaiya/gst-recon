@@ -49,7 +49,6 @@ export default function ReviewQueuePage() {
       .catch(() => {});
   }, [loadItems]);
 
-  // Keyboard navigation (j/k + Enter)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (["INPUT", "SELECT", "TEXTAREA"].includes((e.target as HTMLElement)?.tagName)) return;
@@ -92,6 +91,7 @@ export default function ReviewQueuePage() {
         cell: ({ row }) => (
           <input
             type="checkbox"
+            className="h-4 w-4 accent-teal-700"
             aria-label={`Select item ${row.original.id}`}
             checked={Boolean(selectedIds[row.original.id])}
             onChange={(e) =>
@@ -105,8 +105,8 @@ export default function ReviewQueuePage() {
         header: "Supplier",
         cell: ({ row }) => (
           <div>
-            <div className="font-medium">{row.original.supplier_name}</div>
-            <div className="text-xs font-mono" style={{ color: "var(--text-secondary)" }}>
+            <div className="font-semibold text-[15px]">{row.original.supplier_name}</div>
+            <div className="text-sm font-mono" style={{ color: "var(--text-secondary)" }}>
               {row.original.supplier_gstin}
             </div>
           </div>
@@ -116,7 +116,7 @@ export default function ReviewQueuePage() {
         accessorKey: "book_inv_no",
         header: "Invoice (Books / 2B)",
         cell: ({ row }) => (
-          <span className="font-mono text-xs">
+          <span className="font-mono text-sm">
             {row.original.book_inv_no || "—"} / {row.original.gstr2b_inv_no || "—"}
           </span>
         ),
@@ -130,7 +130,7 @@ export default function ReviewQueuePage() {
         accessorKey: "amount_at_risk",
         header: "ITC at Risk",
         cell: ({ row }) => (
-          <span className="font-semibold">
+          <span className="font-semibold text-[15px]">
             Rs {Number(row.original.amount_at_risk).toLocaleString("en-IN")}
           </span>
         ),
@@ -138,7 +138,9 @@ export default function ReviewQueuePage() {
       {
         accessorKey: "confidence",
         header: "Confidence",
-        cell: ({ row }) => `${Math.round(row.original.confidence * 100)}%`,
+        cell: ({ row }) => (
+          <span className="text-[15px]">{Math.round(row.original.confidence * 100)}%</span>
+        ),
       },
       {
         accessorKey: "state",
@@ -151,7 +153,7 @@ export default function ReviewQueuePage() {
         cell: ({ row }) => (
           <Link
             href={`/items/${row.original.id}`}
-            className="rounded bg-teal-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-teal-800"
+            className="inline-flex items-center rounded-md bg-teal-700 px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-teal-800"
           >
             Inspect
           </Link>
@@ -171,11 +173,11 @@ export default function ReviewQueuePage() {
   });
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">Review Queue</h1>
-          <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+          <h1 className="text-2xl sm:text-3xl font-bold">Review Queue</h1>
+          <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
             Tip: Use j / k keys to move rows and Enter to open Invoice Detail.
           </p>
         </div>
@@ -183,14 +185,17 @@ export default function ReviewQueuePage() {
         <button
           type="button"
           onClick={() => void bulkApproveSafe()}
-          className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
+          className="rounded-md bg-teal-700 px-4 py-2.5 text-sm sm:text-base font-semibold text-white hover:bg-teal-800"
         >
           Bulk Approve Selected / Tolerance Matches
         </button>
       </div>
 
       {statusMsg && (
-        <div role="status" className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+        <div
+          role="status"
+          className="rounded-md bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
+        >
           {statusMsg}
         </div>
       )}
@@ -203,7 +208,7 @@ export default function ReviewQueuePage() {
           placeholder="Search GSTIN, supplier, invoice..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="rounded-md border px-3 py-1.5 text-sm min-w-[240px]"
+          className="rounded-md border px-3.5 py-2 text-sm sm:text-base min-w-[280px]"
           style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-surface)" }}
         />
 
@@ -211,7 +216,7 @@ export default function ReviewQueuePage() {
           aria-label="Filter by discrepancy type"
           value={typeFilter}
           onChange={(e) => setTypeFilter(e.target.value)}
-          className="rounded-md border px-3 py-1.5 text-sm"
+          className="rounded-md border px-3.5 py-2 text-sm sm:text-base"
           style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-surface)" }}
         >
           <option value="">All types</option>
@@ -229,7 +234,7 @@ export default function ReviewQueuePage() {
           aria-label="Filter by state"
           value={stateFilter}
           onChange={(e) => setStateFilter(e.target.value)}
-          className="rounded-md border px-3 py-1.5 text-sm"
+          className="rounded-md border px-3.5 py-2 text-sm sm:text-base"
           style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-surface)" }}
         >
           <option value="">All states</option>
@@ -247,20 +252,23 @@ export default function ReviewQueuePage() {
         className="table-wrapper rounded-xl border"
         style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
       >
-        <table className="w-full border-collapse text-left text-sm">
+        <table className="w-full border-collapse text-left text-sm sm:text-[15px]">
           <caption id="review-queue-caption" className="visually-hidden">
             Discrepancy review queue
           </caption>
-          <thead className="border-b" style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-muted)" }}>
+          <thead
+            className="border-b"
+            style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-muted)" }}
+          >
             {table.getHeaderGroups().map((hg) => (
               <tr key={hg.id}>
                 {hg.headers.map((header) => (
-                  <th key={header.id} scope="col" className="px-3 py-2.5 font-semibold">
+                  <th key={header.id} scope="col" className="px-4 py-3 font-semibold text-sm">
                     {header.column.getCanSort() ? (
                       <button
                         type="button"
                         onClick={header.column.getToggleSortingHandler()}
-                        className="inline-flex items-center gap-1"
+                        className="inline-flex items-center gap-1 hover:underline"
                       >
                         {flexRender(header.column.columnDef.header, header.getContext())}
                       </button>
@@ -276,11 +284,11 @@ export default function ReviewQueuePage() {
             {table.getRowModel().rows.map((row, idx) => (
               <tr
                 key={row.id}
-                className={`border-b ${idx === activeIndex ? "bg-teal-50/60 dark:bg-teal-950/30" : ""}`}
+                className={`border-b ${idx === activeIndex ? "bg-teal-50/70 dark:bg-teal-950/40" : ""}`}
                 style={{ borderColor: "var(--border-color)" }}
               >
                 {row.getVisibleCells().map((cell) => (
-                  <td key={cell.id} className="px-3 py-2.5">
+                  <td key={cell.id} className="px-4 py-3">
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </td>
                 ))}

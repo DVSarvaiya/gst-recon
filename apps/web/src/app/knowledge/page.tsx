@@ -41,21 +41,21 @@ export default function KnowledgeBasePage() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto max-w-5xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Knowledge Base (GST Rules &amp; Client SOPs)</h1>
-        <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+        <h1 className="text-2xl sm:text-3xl font-bold">Knowledge Base (GST Rules &amp; Client SOPs)</h1>
+        <p className="mt-1 text-sm sm:text-base" style={{ color: "var(--text-secondary)" }}>
           Client SOPs are chunked and scoped strictly to your tenant_id.
         </p>
       </div>
 
       <form
         onSubmit={uploadSop}
-        className="flex flex-wrap items-end gap-3 rounded-xl border p-4"
+        className="flex flex-wrap items-end gap-4 rounded-xl border p-5"
         style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
       >
-        <div className="flex-1 min-w-[200px]">
-          <label htmlFor="sop-title" className="block text-xs font-medium">SOP Title</label>
+        <div className="flex-1 min-w-[240px]">
+          <label htmlFor="sop-title" className="block text-sm font-medium">SOP Title</label>
           <input
             id="sop-title"
             type="text"
@@ -63,41 +63,45 @@ export default function KnowledgeBasePage() {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="e.g. Q4 Vendor Hold SOP"
-            className="mt-1 w-full rounded-md border px-3 py-1.5 text-sm"
+            className="mt-1.5 w-full rounded-md border px-3.5 py-2 text-sm sm:text-base"
             style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-page)" }}
           />
         </div>
         <div>
-          <label htmlFor="sop-file" className="block text-xs font-medium">Markdown / Text File</label>
+          <label htmlFor="sop-file" className="block text-sm font-medium">Markdown / Text File</label>
           <input
             id="sop-file"
             type="file"
             accept=".md,.txt"
             required
             onChange={(e) => setFile(e.target.files?.[0] || null)}
-            className="mt-1 text-sm"
+            className="mt-1.5 text-sm"
           />
         </div>
         <button
           type="submit"
-          className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
+          className="rounded-md bg-teal-700 px-5 py-2.5 text-sm sm:text-base font-semibold text-white hover:bg-teal-800"
         >
           Upload &amp; Index SOP
         </button>
       </form>
 
-      {msg && <div role="status" className="text-sm text-emerald-700">{msg}</div>}
+      {msg && (
+        <div role="status" className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
+          {msg}
+        </div>
+      )}
 
-      <div className="space-y-2">
+      <div className="space-y-3">
         {docs.map((d) => (
           <div
             key={d.id}
-            className="flex items-center justify-between rounded-xl border p-4"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-5"
             style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
           >
             <div>
-              <div className="font-semibold text-sm">{d.title}</div>
-              <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
+              <div className="font-semibold text-base">{d.title}</div>
+              <div className="mt-0.5 text-sm" style={{ color: "var(--text-secondary)" }}>
                 Scope: {d.scope === "shared" ? "Shared Public GST Rules" : "Client Private SOP"} · Source: {d.source}
               </div>
             </div>
@@ -105,7 +109,7 @@ export default function KnowledgeBasePage() {
               <button
                 type="button"
                 onClick={() => void removeDoc(d.id)}
-                className="rounded border border-rose-500 px-3 py-1 text-xs font-medium text-rose-600"
+                className="rounded-md border border-rose-500 px-3.5 py-1.5 text-sm font-medium text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40"
               >
                 Delete
               </button>

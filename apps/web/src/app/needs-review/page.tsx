@@ -39,39 +39,43 @@ export default function NeedsReviewPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold">Needs Review (Low-Confidence Pairings)</h1>
-        <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+        <h1 className="text-2xl sm:text-3xl font-bold">Needs Review (Low-Confidence Pairings)</h1>
+        <p className="mt-1 text-sm sm:text-base" style={{ color: "var(--text-secondary)" }}>
           Confirm or reject uncertain fuzzy pairings before AI diagnosis runs.
         </p>
       </div>
 
-      {msg && <div role="status" className="text-sm font-medium text-teal-700">{msg}</div>}
+      {msg && (
+        <div role="status" className="text-sm font-medium text-teal-700 dark:text-teal-300">
+          {msg}
+        </div>
+      )}
 
       {items.length === 0 ? (
         <div
-          className="rounded-xl border p-8 text-center text-sm"
+          className="rounded-xl border p-10 text-center text-base"
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
         >
           No low-confidence pairings waiting for confirmation.
         </div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {items.map((item) => (
             <div
               key={item.id}
               className="rounded-xl border p-5 space-y-3"
               style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
             >
-              <div className="flex items-center justify-between">
-                <div className="font-semibold">{item.supplier_name}</div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-base font-semibold">{item.supplier_name}</div>
                 <StatusChip value={item.type} />
               </div>
-              <div className="text-xs font-mono" style={{ color: "var(--text-secondary)" }}>
+              <div className="text-sm font-mono" style={{ color: "var(--text-secondary)" }}>
                 GSTIN: {item.supplier_gstin} · Confidence: {Math.round(item.confidence * 100)}%
               </div>
-              <div className="grid grid-cols-2 gap-3 rounded-lg p-3 text-xs" style={{ backgroundColor: "var(--bg-muted)" }}>
+              <div className="grid grid-cols-2 gap-3 rounded-lg p-3.5 text-sm" style={{ backgroundColor: "var(--bg-muted)" }}>
                 <div>
                   <div className="font-semibold">Purchase Register</div>
                   <div>Inv: {item.book_inv_no}</div>
@@ -83,18 +87,18 @@ export default function NeedsReviewPage() {
                   <div>Total: Rs {item.gstr2b_total}</div>
                 </div>
               </div>
-              <div className="flex gap-2">
+              <div className="flex gap-2.5">
                 <button
                   type="button"
                   onClick={() => void confirmPair(item.match_id, true)}
-                  className="rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white"
+                  className="rounded-md bg-emerald-700 px-3.5 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
                 >
                   Confirm Match
                 </button>
                 <button
                   type="button"
                   onClick={() => void confirmPair(item.match_id, false)}
-                  className="rounded-md border border-rose-500 px-3 py-1.5 text-xs font-semibold text-rose-600"
+                  className="rounded-md border border-rose-500 px-3.5 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40"
                 >
                   Not a Match
                 </button>

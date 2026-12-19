@@ -91,10 +91,10 @@ export default function AssistantPage() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <div className="mx-auto max-w-5xl space-y-5">
       <div>
-        <h1 className="text-2xl font-bold">Reconciliation Assistant</h1>
-        <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+        <h1 className="text-2xl sm:text-3xl font-bold">Reconciliation Assistant</h1>
+        <p className="mt-1 text-sm sm:text-base" style={{ color: "var(--text-secondary)" }}>
           Powered by fixed read-only tools and per-tenant RAG (no free-form SQL).
         </p>
       </div>
@@ -105,7 +105,7 @@ export default function AssistantPage() {
             key={sq}
             type="button"
             onClick={() => void ask(sq)}
-            className="rounded-full border px-3 py-1.5 text-xs hover:border-teal-600"
+            className="rounded-full border px-4 py-2 text-sm font-medium hover:border-teal-600"
             style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-surface)" }}
           >
             {sq}
@@ -114,18 +114,18 @@ export default function AssistantPage() {
       </div>
 
       <div
-        className="min-h-[340px] space-y-4 rounded-xl border p-4"
+        className="min-h-[400px] space-y-4 rounded-xl border p-5"
         style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
       >
         {messages.length === 0 ? (
-          <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+          <p className="text-sm sm:text-base" style={{ color: "var(--text-secondary)" }}>
             Ask a question above or select one of the suggested queries.
           </p>
         ) : (
           messages.map((m, idx) => (
             <div
               key={idx}
-              className={`rounded-lg p-3 text-sm ${
+              className={`rounded-lg p-4 text-sm sm:text-base ${
                 m.role === "user"
                   ? "ml-auto max-w-[80%] bg-teal-700 text-white"
                   : "border"
@@ -133,9 +133,12 @@ export default function AssistantPage() {
               style={m.role === "assistant" ? { borderColor: "var(--border-color)" } : undefined}
             >
               {m.tools && m.tools.length > 0 && (
-                <div className="mb-2 flex flex-wrap gap-1">
+                <div className="mb-2 flex flex-wrap gap-1.5">
                   {m.tools.map((t, i) => (
-                    <span key={i} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] dark:bg-slate-800">
+                    <span
+                      key={i}
+                      className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-800 dark:bg-slate-800 dark:text-slate-200"
+                    >
                       {String(t.tool)}
                     </span>
                   ))}
@@ -143,10 +146,14 @@ export default function AssistantPage() {
               )}
               <div className="whitespace-pre-wrap">{m.text}</div>
               {m.referencedIds && m.referencedIds.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                <div className="mt-2.5 flex flex-wrap gap-2 text-sm">
                   <span>Related items:</span>
                   {m.referencedIds.slice(0, 5).map((id) => (
-                    <Link key={id} href={`/items/${id}`} className="text-teal-700 underline">
+                    <Link
+                      key={id}
+                      href={`/items/${id}`}
+                      className="font-medium text-teal-700 underline dark:text-teal-300"
+                    >
                       #{id}
                     </Link>
                   ))}
@@ -162,7 +169,7 @@ export default function AssistantPage() {
           e.preventDefault();
           void ask(question);
         }}
-        className="flex gap-2"
+        className="flex gap-3"
       >
         <label htmlFor="assistant-input" className="sr-only">Ask a question</label>
         <input
@@ -171,13 +178,13 @@ export default function AssistantPage() {
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           placeholder="Ask about ITC at risk, unfiled suppliers, or SOP rules..."
-          className="flex-1 rounded-md border px-3 py-2 text-sm"
+          className="flex-1 rounded-md border px-4 py-2.5 text-sm sm:text-base"
           style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-surface)" }}
         />
         <button
           type="submit"
           disabled={loading}
-          className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          className="rounded-md bg-teal-700 px-5 py-2.5 text-sm sm:text-base font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
         >
           {loading ? "Thinking..." : "Send"}
         </button>
