@@ -1,0 +1,329 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import React, { useCallback, useEffect, useState } from "react";
+import { StatusChip } from "@/components/StatusChip";
+import { apiFetch, getApiBaseUrl, getStoredToken } from "@/lib/api";
+import { DiagnosisPayload, ItemDetail } from "@/lib/types";
+
+export default function InvoiceDetailPage() {
+  const params = useParams<{ id: string }>();
+  const itemId = params.id;
+
+  const [item, setItem] = useState<ItemDetail | null>(null);
+  const [streaming, setStreaming] = useState(false);
+  const [toolCalls, setToolCalls] = useState<Array<Record<string, unknown>>>([]);
+  const [diagnosis, setDiagnosis] = useState<DiagnosisPayload | null>(null);
+  const [citations, setCitations] = useState<Array<{ source: string; section: string; excerpt: string }>>([]);
+  const [emailDraft, setEmailDraft] = useState("");
+  const [actionStatus, setActionStatus] = useState("");
+
+  const loadItem = useCallback(async () => {
+    const data = await apiFetch<ItemDetail>(`/items/${itemId}`);
+    setItem(data);
+    if (data.latest_agent_run) {
+      setDiagnosis(data.latest_agent_run.diagnosis);
+      setToolCalls(data.latest_agent_run.tool_calls);
+      setEmailDraft(data.latest_agent_run.email_draft || "");
+    }
+  }, [itemId]);
+
+  useEffect(() => {
+    void loadItem();
+  }, [loadItem]);
+
+  const runAnalysis = async () => {
+    setStreaming(true);
+    setActionStatus("");
+    setToolCalls([]);
+    try {
+      const token = getStoredToken();
+      const res = await fetch(`${getApiBaseUrl()}/items/${itemId}/analyze`, {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok || !res.body) {
+        throw new Error(`Analyze failed (${res.status})`);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let currentEvent = "message";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+
+        for (const line of lines) {
+          if (line.startsWith("event:")) {
+            currentEvent = line.slice(6).trim();
+          } else if (line.startsWith("data:")) {
+            const raw = line.slice(5).trim();
+            if (!raw) continue;
+            const parsed = JSON.parse(raw);
+            if (currentEvent === "tool_call") {
+              setToolCalls((prev) => [...prev, parsed]);
+            } else if (currentEvent === "diagnosis") {
+              setDiagnosis(parsed as DiagnosisPayload);
+            } else if (currentEvent === "citations") {
+              setCitations(parsed);
+            } else if (currentEvent === "email_draft") {
+              setEmailDraft(parsed.email_draft || "");
+            } else if (currentEvent === "done") {
+              setActionStatus("AI analysis complete — waiting for accountant decision.");
+            }
+          }
+        }
+      }
+      await loadItem();
+    } catch (err) {
+      setActionStatus(err instanceof Error ? err.message : "SSE stream failed");
+    } finally {
+      setStreaming(false);
+    }
+  };
+
+  const submitDecision = async (action: "approve" | "edit" | "reject") => {
+    await apiFetch(`/items/${itemId}/decision`, {
+      method: "POST",
+      body: JSON.stringify({ action, final_text: emailDraft }),
+    });
+    setActionStatus(`Decision saved: ${action}`);
+    await loadItem();
+  };
+
+  if (!item) {
+    return <div className="py-8 text-sm">Loading invoice detail...</div>;
+  }
+
+  const b = item.book_invoice;
+  const g = item.gstr2b_invoice;
+
+  const comparisonRows = [
+    { label: "Supplier GSTIN", book: b?.supplier_gstin, g2b: g?.supplier_gstin, kind: "value" },
+    { label: "Invoice No.", book: b?.inv_no_raw, g2b: g?.inv_no_raw, kind: "format" },
+    { label: "Invoice Date", book: b?.inv_date, g2b: g?.inv_date, kind: "value" },
+    { label: "Taxable Value", book: b?.taxable, g2b: g?.taxable, kind: "value" },
+    { label: "IGST", book: b?.igst, g2b: g?.igst, kind: "value" },
+    {
+      label: "CGST + SGST",
+      book: b ? (Number(b.cgst) + Number(b.sgst)).toFixed(2) : undefined,
+      g2b: g ? (Number(g.cgst) + Number(g.sgst)).toFixed(2) : undefined,
+      kind: "value",
+    },
+    { label: "Total", book: b?.total, g2b: g?.total, kind: "value" },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <Link href="/review" className="text-xs font-medium text-teal-700 hover:underline">
+            ← Back to Review Queue
+          </Link>
+          <h1 className="mt-1 text-2xl font-bold">
+            Invoice {b?.inv_no_raw || g?.inv_no_raw} · {b?.supplier_name || g?.supplier_name}
+          </h1>
+        </div>
+        <div className="flex items-center gap-2">
+          <StatusChip value={item.type} />
+          <StatusChip value={item.state} />
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        {/* Left: Side-by-side comparison + Activity */}
+        <div className="space-y-4">
+          <section
+            className="rounded-xl border p-5"
+            style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
+          >
+            <h2 className="text-sm font-semibold uppercase tracking-wide" style={{ color: "var(--text-secondary)" }}>
+              Side-by-Side Comparison
+            </h2>
+
+            <div className="table-wrapper mt-3">
+              <table className="w-full text-sm border-collapse">
+                <caption className="visually-hidden">Purchase register vs GSTR-2B fields</caption>
+                <thead>
+                  <tr className="border-b" style={{ borderColor: "var(--border-color)" }}>
+                    <th scope="col" className="py-2 text-left">Field</th>
+                    <th scope="col" className="py-2 text-left">Purchase Register</th>
+                    <th scope="col" className="py-2 text-left">GSTR-2B</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {comparisonRows.map((r) => {
+                    const differs = (r.book || "—") !== (r.g2b || "—");
+                    const rowCls = !differs
+                      ? ""
+                      : r.kind === "format"
+                        ? "bg-amber-50 dark:bg-amber-950/30"
+                        : "bg-rose-50 dark:bg-rose-950/30";
+                    return (
+                      <tr key={r.label} className={`border-b ${rowCls}`} style={{ borderColor: "var(--border-color)" }}>
+                        <th scope="row" className="py-2 pr-3 font-medium text-left">{r.label}</th>
+                        <td className="py-2 pr-3 font-mono text-xs">{r.book || "—"}</td>
+                        <td className="py-2 font-mono text-xs">{r.g2b || "—"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-2 text-xs" style={{ color: "var(--text-secondary)" }}>
+              Yellow = formatting difference · Red = value or presence difference
+            </p>
+          </section>
+
+          <section
+            className="rounded-xl border p-5"
+            style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
+          >
+            <h2 className="text-sm font-semibold uppercase tracking-wide" style={{ color: "var(--text-secondary)" }}>
+              Activity Timeline
+            </h2>
+            <ul className="mt-3 space-y-2 text-xs">
+              <li>• Matcher flagged as <strong>{item.type.replaceAll("_", " ")}</strong> (confidence {Math.round(item.confidence * 100)}%)</li>
+              {item.latest_agent_run && (
+                <li>
+                  • AI analysis completed ({item.latest_agent_run.tool_calls.length} tool calls,{" "}
+                  {(item.latest_agent_run.latency_ms / 1000).toFixed(2)}s, model: {item.latest_agent_run.model})
+                </li>
+              )}
+              {item.decisions.map((d) => (
+                <li key={d.id}>
+                  • Decision: <strong>{d.action}</strong> ({new Date(d.timestamp).toLocaleString()})
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+
+        {/* Right: AI Analysis SSE Panel + Human Approval */}
+        <section
+          className="rounded-xl border p-5 space-y-4"
+          style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold uppercase tracking-wide" style={{ color: "var(--text-secondary)" }}>
+              AI Analysis (LangGraph + RAG)
+            </h2>
+            <button
+              type="button"
+              onClick={() => void runAnalysis()}
+              disabled={streaming}
+              className="rounded-md bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+            >
+              {streaming ? "Streaming..." : diagnosis ? "Re-run Analysis" : "Run AI Analysis"}
+            </button>
+          </div>
+
+          {toolCalls.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {toolCalls.map((tc, idx) => (
+                <span
+                  key={idx}
+                  className="rounded bg-slate-100 px-2 py-0.5 text-xs font-mono dark:bg-slate-800"
+                >
+                  tool: {String(tc.tool || "read")}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {diagnosis ? (
+            <div className="space-y-3">
+              <div className="rounded-lg border border-teal-200 bg-teal-50/70 p-3 dark:border-teal-900 dark:bg-teal-950/30">
+                <div className="text-sm font-semibold">
+                  Likely cause: {diagnosis.root_cause.replaceAll("_", " ")} (confidence {diagnosis.confidence.toFixed(2)})
+                </div>
+                <p className="mt-1 text-sm">{diagnosis.explanation}</p>
+              </div>
+
+              <div>
+                <h3 className="text-xs font-semibold uppercase" style={{ color: "var(--text-secondary)" }}>
+                  Recommended Action
+                </h3>
+                <p className="mt-1 text-sm">{diagnosis.recommended_action}</p>
+              </div>
+
+              <div>
+                <h3 className="text-xs font-semibold uppercase" style={{ color: "var(--text-secondary)" }}>
+                  Grounded Sources
+                </h3>
+                <ul className="mt-1 space-y-1 text-xs">
+                  {diagnosis.citations.map((c, idx) => (
+                    <li key={idx}>• {c}</li>
+                  ))}
+                  {citations.map((c, idx) => (
+                    <li key={`p-${idx}`} className="italic" style={{ color: "var(--text-secondary)" }}>
+                      &ldquo;{c.excerpt.slice(0, 140)}...&rdquo;
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+              Click &ldquo;Run AI Analysis&rdquo; to invoke the Investigator, Policy RAG, and Communicator agents.
+            </p>
+          )}
+
+          <div>
+            <label htmlFor="email-draft" className="block text-xs font-semibold uppercase" style={{ color: "var(--text-secondary)" }}>
+              Draft Email / Internal Note (Editable — never auto-sent)
+            </label>
+            <textarea
+              id="email-draft"
+              rows={6}
+              value={emailDraft}
+              onChange={(e) => setEmailDraft(e.target.value)}
+              className="mt-1 w-full rounded-md border p-2.5 text-sm font-mono"
+              style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-page)" }}
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void submitDecision("approve")}
+              className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
+            >
+              Approve
+            </button>
+            <button
+              type="button"
+              onClick={() => void submitDecision("edit")}
+              className="rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700"
+            >
+              Save Edited Draft
+            </button>
+            <button
+              type="button"
+              onClick={() => void submitDecision("reject")}
+              className="rounded-md border border-rose-500 px-4 py-2 text-sm font-semibold text-rose-600 hover:bg-rose-50"
+            >
+              Reject
+            </button>
+          </div>
+
+          {actionStatus && (
+            <div role="status" className="text-xs font-medium text-teal-700 dark:text-teal-400">
+              {actionStatus}
+            </div>
+          )}
+
+          <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+            Disclaimer: Reference material only, not tax advice; verify with a qualified professional.
+          </p>
+        </section>
+      </div>
+    </div>
+  );
+}

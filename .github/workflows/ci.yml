@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  api-tests-and-evals:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install API dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r apps/api/requirements.txt
+
+      - name: Lint with Ruff
+        run: |
+          ruff check apps/api data_gen evals
+
+      - name: Run unit tests
+        env:
+          PYTHONPATH: apps/api:.
+          ENVIRONMENT: test
+        run: |
+          pytest apps/api/tests -v
+
+      - name: Run matcher evaluation (gate F1 >= 0.97)
+        env:
+          PYTHONPATH: apps/api:.
+        run: |
+          python -m evals.matcher_eval --min-f1 0.97
+
+      - name: Run RAG evaluation (offline retrieval check)
+        env:
+          PYTHONPATH: apps/api:.
+        run: |
+          python -m evals.rag_eval --min-hit-rate 0.90
+
+      - name: Run agent evaluation (schema & mock baseline)
+        env:
+          PYTHONPATH: apps/api:.
+        run: |
+          python -m evals.agent_eval --min-accuracy 0.85
+
+  web-lint-and-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: apps/web/package.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build

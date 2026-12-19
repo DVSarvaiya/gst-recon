@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Node / Next.js
+node_modules/
+apps/web/.next/
+apps/web/out/
+apps/web/build/
+.turbo/
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Generated synthetic data / exports
+data_gen/output/
+*.xlsx
+*.pdf
+!README.md
+
+# OS / IDE
+.DS_Store
+.vscode/
+.idea/
