@@ -92,17 +92,25 @@ def deterministic_local_embedding(text: str, dim: int = 1536) -> list[float]:
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:
-    """Use OpenAI embeddings when configured, otherwise deterministic local hash embeddings."""
+    """
+    Use configured external embedding provider when EMBEDDING_PROVIDER != 'local'
+    and an embedding API key is present; otherwise deterministic local embeddings
+    (zero cost, works out-of-the-box with Groq or offline).
+    """
     from app.core.config import get_settings
 
     settings = get_settings()
-    if settings.OPENAI_API_KEY:
+    emb_key = settings.EMBEDDING_API_KEY or (
+        settings.OPENAI_API_KEY if settings.EMBEDDING_PROVIDER.lower() == "openai" else ""
+    )
+    if settings.EMBEDDING_PROVIDER.lower() != "local" and emb_key:
         try:
             from langchain_openai import OpenAIEmbeddings
 
             client = OpenAIEmbeddings(
                 model=settings.EMBEDDING_MODEL,
-                api_key=settings.OPENAI_API_KEY,
+                api_key=emb_key,
+                base_url=settings.EMBEDDING_BASE_URL or None,
             )
             return client.embed_documents(texts)
         except Exception:

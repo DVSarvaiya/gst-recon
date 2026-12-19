@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 
 from app.core.config import get_settings
 from app.db.base import Base
@@ -25,6 +26,7 @@ settings = get_settings()
 async def lifespan(app: FastAPI):
     if settings.ENVIRONMENT in {"development", "local"}:
         async with async_engine.begin() as conn:
+            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             await conn.run_sync(Base.metadata.create_all)
         if settings.SEED_DEMO_WORKSPACE:
             async with AsyncSessionLocal() as db:

@@ -33,7 +33,7 @@ services:
       dockerfile: apps/api/Dockerfile
     container_name: gst_recon_api
     env_file:
-      - .env.example
+      - .env
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/gst_recon
       SYNC_DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/gst_recon
@@ -59,7 +59,7 @@ services:
     container_name: gst_recon_worker
     command: python -m app.worker
     env_file:
-      - .env.example
+      - .env
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/gst_recon
       SYNC_DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/gst_recon

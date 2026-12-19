@@ -1,8 +1,9 @@
 from app.ai.agents.communicator import communicator_node
-from app.ai.agents.investigator import investigator_node
+from app.ai.agents.investigator import _parse_diagnosis_json, investigator_node
 from app.ai.agents.policy import policy_node
 from app.ai.agents.supervisor import route_after_investigate
 from app.ai.schemas import Diagnosis, RootCause
+from app.core.config import Settings
 
 
 def test_agent_pipeline_produces_valid_diagnosis_citations_and_draft():
@@ -65,3 +66,20 @@ def test_supervisor_routes_unknown_directly_to_human_review():
         citations=[],
     )
     assert route_after_investigate({"diagnosis": diag, "step_count": 1, "max_steps": 6}) == "human_review"
+
+
+def test_provider_agnostic_llm_settings_and_json_fallback():
+    groq_cfg = Settings(_env_file=None, LLM_PROVIDER="groq", LLM_API_KEY="gsk_test", LLM_MODEL="openai/gpt-oss-120b")
+    assert groq_cfg.effective_llm_base_url == "https://api.groq.com/openai/v1"
+    assert groq_cfg.effective_llm_api_key == "gsk_test"
+
+    gemini_cfg = Settings(_env_file=None, LLM_PROVIDER="gemini", LLM_API_KEY="AIza_test")
+    assert gemini_cfg.effective_llm_base_url == "https://generativelanguage.googleapis.com/v1beta/openai/"
+
+    ollama_cfg = Settings(_env_file=None, LLM_PROVIDER="ollama")
+    assert ollama_cfg.effective_llm_base_url == "http://localhost:11434/v1"
+
+    raw = 'Here is the analysis:\n```json\n{"root_cause": "tax_split", "confidence": 0.91, "explanation": "IGST vs CGST", "recommended_action": "Verify POS", "citations": []}\n```'
+    parsed = _parse_diagnosis_json(raw)
+    assert parsed.root_cause == RootCause.TAX_SPLIT
+    assert parsed.confidence == 0.91
