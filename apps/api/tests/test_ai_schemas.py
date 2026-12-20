@@ -124,9 +124,22 @@ def test_chat_graph_modes_isolation_and_no_truncation():
         period="2026-10",
         question="What does Rule 36(4) say about invoices missing in GSTR-2B?",
         mode="gst_rules",
+        history=[{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "How can I help?"}],
         context_data=ctx,
     )
     assert "Rule 36(4)" in rules_res["answer"]
     assert "Alpha Co" not in rules_res["answer"]
     assert "..." not in rules_res["answer"]
     assert rules_res["referenced_discrepancy_ids"] == []
+
+
+def test_chat_retention_defaults_and_title_helper():
+    from app.ai.chat_graph import ALLOWED_RETENTION_DAYS, derive_chat_title
+    from app.db.models import User
+
+    assert User.chat_retention_days.default.arg == 30
+    assert {0, 7, 30, 90, 365} == ALLOWED_RETENTION_DAYS
+    assert derive_chat_title("  Which suppliers   have not filed? ") == "Which suppliers have not filed?"
+    long_q = "x" * 100
+    assert len(derive_chat_title(long_q)) == 64
+    assert derive_chat_title(long_q).endswith("...")

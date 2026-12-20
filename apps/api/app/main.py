@@ -28,6 +28,11 @@ async def lifespan(app: FastAPI):
         async with async_engine.begin() as conn:
             await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             await conn.run_sync(Base.metadata.create_all)
+            await conn.execute(
+                text(
+                    "ALTER TABLE users ADD COLUMN IF NOT EXISTS chat_retention_days INTEGER NOT NULL DEFAULT 30"
+                )
+            )
         if settings.SEED_DEMO_WORKSPACE:
             async with AsyncSessionLocal() as db:
                 await seed_demo_workspace(db)

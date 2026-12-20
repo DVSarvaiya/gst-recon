@@ -1,19 +1,29 @@
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import json
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
 
-from app.ai.chat_graph import run_chat_query
+from app.ai.chat_graph import ALLOWED_RETENTION_DAYS, derive_chat_title, run_chat_query
 from app.ai.rag.ingest import ChunkPayload
 from app.core.rate_limit import enforce_ai_rate_limit
 from app.core.tenant import TenantContext, get_tenant_context
-from app.db.models import BookInvoice, Discrepancy, KbChunk, Reconciliation, Vendor
-from app.db.session import get_db
+from app.db.models import (
+    BookInvoice,
+    ChatMessage,
+    ChatSession,
+    Discrepancy,
+    KbChunk,
+    Reconciliation,
+    User,
+    Vendor,
+)
+from app.db.session import AsyncSessionLocal, get_db
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 
@@ -22,6 +32,175 @@ class ChatRequest(BaseModel):
     question: str
     period: Optional[str] = "2026-10"
     mode: Literal["client_sop", "gst_rules"] = "client_sop"
+    session_id: Optional[int] = None
+
+
+class ChatSettingsRequest(BaseModel):
+    retention_days: int  # 0 = Never, 7 = Weekly, 30 = 1 Month (default), 90 = 3 Months, 365 = 1 Year
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+async def purge_expired_chat_sessions(
+    db: AsyncSession,
+    *,
+    tenant_id: int,
+    user_id: int,
+    retention_days: int,
+) -> int:
+    """Delete chat sessions older than the user's configured retention_days (0 = never)."""
+    if retention_days <= 0:
+        return 0
+    cutoff = _utcnow() - timedelta(days=retention_days)
+    res = await db.execute(
+        delete(ChatSession).where(
+            ChatSession.tenant_id == tenant_id,
+            ChatSession.user_id == user_id,
+            ChatSession.updated_at < cutoff,
+        )
+    )
+    await db.commit()
+    return int(res.rowcount or 0)
+
+
+@router.get("/sessions")
+async def list_chat_sessions(
+    ctx: TenantContext = Depends(get_tenant_context),
+    db: AsyncSession = Depends(get_db),
+):
+    u_res = await db.execute(
+        select(User).where(User.id == ctx.user_id, User.tenant_id == ctx.tenant_id)
+    )
+    user = u_res.scalar_one()
+    retention_days = int(user.chat_retention_days)
+
+    purged = await purge_expired_chat_sessions(
+        db, tenant_id=ctx.tenant_id, user_id=ctx.user_id, retention_days=retention_days
+    )
+
+    s_res = await db.execute(
+        select(ChatSession)
+        .where(
+            ChatSession.tenant_id == ctx.tenant_id,
+            ChatSession.user_id == ctx.user_id,
+        )
+        .order_by(ChatSession.updated_at.desc(), ChatSession.id.desc())
+    )
+    sessions = s_res.scalars().all()
+    return {
+        "retention_days": retention_days,
+        "purged_count": purged,
+        "sessions": [
+            {
+                "id": s.id,
+                "title": s.title,
+                "mode": s.mode,
+                "created_at": s.created_at.isoformat(),
+                "updated_at": s.updated_at.isoformat(),
+            }
+            for s in sessions
+        ],
+    }
+
+
+@router.get("/sessions/{session_id}")
+async def get_chat_session(
+    session_id: int,
+    ctx: TenantContext = Depends(get_tenant_context),
+    db: AsyncSession = Depends(get_db),
+):
+    s_res = await db.execute(
+        select(ChatSession).where(
+            ChatSession.id == session_id,
+            ChatSession.tenant_id == ctx.tenant_id,
+            ChatSession.user_id == ctx.user_id,
+        )
+    )
+    session = s_res.scalar_one_or_none()
+    if session is None:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+
+    m_res = await db.execute(
+        select(ChatMessage)
+        .where(
+            ChatMessage.session_id == session.id,
+            ChatMessage.tenant_id == ctx.tenant_id,
+            ChatMessage.user_id == ctx.user_id,
+        )
+        .order_by(ChatMessage.created_at.asc(), ChatMessage.id.asc())
+    )
+    messages = m_res.scalars().all()
+    return {
+        "id": session.id,
+        "title": session.title,
+        "mode": session.mode,
+        "messages": [
+            {
+                "id": m.id,
+                "role": m.role,
+                "mode": m.mode,
+                "text": m.content,
+                "tools": m.tool_calls,
+                "citations": m.citations,
+                "suggestedQuestions": m.suggested_questions,
+                "referencedIds": m.referenced_discrepancy_ids,
+                "created_at": m.created_at.isoformat(),
+            }
+            for m in messages
+        ],
+    }
+
+
+@router.delete("/sessions/{session_id}")
+async def delete_chat_session(
+    session_id: int,
+    ctx: TenantContext = Depends(get_tenant_context),
+    db: AsyncSession = Depends(get_db),
+):
+    s_res = await db.execute(
+        select(ChatSession).where(
+            ChatSession.id == session_id,
+            ChatSession.tenant_id == ctx.tenant_id,
+            ChatSession.user_id == ctx.user_id,
+        )
+    )
+    session = s_res.scalar_one_or_none()
+    if session is None:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+
+    await db.delete(session)
+    await db.commit()
+    return {"deleted": session_id}
+
+
+@router.put("/settings")
+async def update_chat_settings(
+    payload: ChatSettingsRequest,
+    ctx: TenantContext = Depends(get_tenant_context),
+    db: AsyncSession = Depends(get_db),
+):
+    if payload.retention_days not in ALLOWED_RETENTION_DAYS:
+        raise HTTPException(
+            status_code=400,
+            detail="retention_days must be one of 0 (never), 7, 30, 90, or 365",
+        )
+
+    u_res = await db.execute(
+        select(User).where(User.id == ctx.user_id, User.tenant_id == ctx.tenant_id)
+    )
+    user = u_res.scalar_one()
+    user.chat_retention_days = payload.retention_days
+    await db.commit()
+
+    purged = await purge_expired_chat_sessions(
+        db,
+        tenant_id=ctx.tenant_id,
+        user_id=ctx.user_id,
+        retention_days=payload.retention_days,
+    )
+    return {"retention_days": payload.retention_days, "purged_count": purged}
 
 
 @router.post("/chat")
@@ -31,6 +210,69 @@ async def chat_sse(
     __=Depends(enforce_ai_rate_limit),
     db: AsyncSession = Depends(get_db),
 ):
+    u_res = await db.execute(
+        select(User).where(User.id == ctx.user_id, User.tenant_id == ctx.tenant_id)
+    )
+    user = u_res.scalar_one()
+    await purge_expired_chat_sessions(
+        db,
+        tenant_id=ctx.tenant_id,
+        user_id=ctx.user_id,
+        retention_days=int(user.chat_retention_days),
+    )
+
+    # Load or create chat session scoped to (tenant_id, user_id)
+    history: list[dict[str, str]] = []
+    if payload.session_id is not None:
+        s_res = await db.execute(
+            select(ChatSession).where(
+                ChatSession.id == payload.session_id,
+                ChatSession.tenant_id == ctx.tenant_id,
+                ChatSession.user_id == ctx.user_id,
+            )
+        )
+        session = s_res.scalar_one_or_none()
+        if session is None:
+            raise HTTPException(status_code=404, detail="Chat session not found")
+
+        m_res = await db.execute(
+            select(ChatMessage)
+            .where(
+                ChatMessage.session_id == session.id,
+                ChatMessage.tenant_id == ctx.tenant_id,
+                ChatMessage.user_id == ctx.user_id,
+            )
+            .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+            .limit(6)
+        )
+        recent = list(reversed(m_res.scalars().all()))
+        history = [{"role": m.role, "content": m.content} for m in recent]
+        session.mode = payload.mode
+        session.updated_at = _utcnow()
+    else:
+        session = ChatSession(
+            tenant_id=ctx.tenant_id,
+            user_id=ctx.user_id,
+            title=derive_chat_title(payload.question),
+            mode=payload.mode,
+        )
+        db.add(session)
+        await db.flush()
+
+    db.add(
+        ChatMessage(
+            session_id=session.id,
+            tenant_id=ctx.tenant_id,
+            user_id=ctx.user_id,
+            role="user",
+            mode=payload.mode,
+            content=payload.question,
+        )
+    )
+    await db.commit()
+    session_id = session.id
+    session_title = session.title
+
     recon = (
         await db.execute(
             select(Reconciliation)
@@ -100,26 +342,64 @@ async def chat_sse(
     }
 
     async def event_stream():
+        yield {
+            "event": "session",
+            "data": json.dumps({"session_id": session_id, "title": session_title}),
+        }
         result = run_chat_query(
             tenant_id=ctx.tenant_id,
             period=payload.period or "2026-10",
             question=payload.question,
             mode=payload.mode,
+            history=history,
             context_data=context_data,
         )
-        for tc in result.get("tool_calls", []):
+
+        answer_text = result.get("answer", "")
+        tool_calls = result.get("tool_calls", [])
+        citations = result.get("citations", [])
+        suggested_questions = result.get("suggested_questions", [])
+        ref_ids = result.get("referenced_discrepancy_ids", [])
+
+        # Persist assistant turn in its own async DB session
+        async with AsyncSessionLocal() as stream_db:
+            stream_db.add(
+                ChatMessage(
+                    session_id=session_id,
+                    tenant_id=ctx.tenant_id,
+                    user_id=ctx.user_id,
+                    role="assistant",
+                    mode=payload.mode,
+                    content=answer_text,
+                    tool_calls=tool_calls,
+                    citations=citations,
+                    suggested_questions=suggested_questions,
+                    referenced_discrepancy_ids=ref_ids,
+                )
+            )
+            s_obj = (
+                await stream_db.execute(
+                    select(ChatSession).where(ChatSession.id == session_id)
+                )
+            ).scalar_one_or_none()
+            if s_obj is not None:
+                s_obj.updated_at = _utcnow()
+            await stream_db.commit()
+
+        for tc in tool_calls:
             yield {"event": "tool_call", "data": json.dumps(tc)}
         yield {
             "event": "answer",
             "data": json.dumps(
                 {
-                    "answer": result.get("answer", ""),
-                    "citations": result.get("citations", []),
-                    "suggested_questions": result.get("suggested_questions", []),
-                    "referenced_discrepancy_ids": result.get("referenced_discrepancy_ids", []),
+                    "session_id": session_id,
+                    "answer": answer_text,
+                    "citations": citations,
+                    "suggested_questions": suggested_questions,
+                    "referenced_discrepancy_ids": ref_ids,
                 }
             ),
         }
-        yield {"event": "done", "data": json.dumps({"status": "ok"})}
+        yield {"event": "done", "data": json.dumps({"status": "ok", "session_id": session_id})}
 
     return EventSourceResponse(event_stream())
