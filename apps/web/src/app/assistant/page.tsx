@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { apiFetch, getApiBaseUrl, getStoredToken } from "@/lib/api";
 
@@ -146,6 +146,47 @@ export default function AssistantPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
 
+  const [pendingDelete, setPendingDelete] = useState<ChatSessionSummary | null>(null);
+  const deleteDialogRef = useRef<HTMLDialogElement>(null);
+  const initialRestoreDoneRef = useRef(false);
+
+  const storageKey = user ? `gst_recon_active_chat_${user.tenant_id}_${user.id}` : null;
+
+  const syncSelectedSession = useCallback(
+    (id: number | null, explicitNew = false) => {
+      setActiveSessionId(id);
+      if (typeof window === "undefined") return;
+      if (storageKey) {
+        if (id !== null) localStorage.setItem(storageKey, String(id));
+        else if (explicitNew) localStorage.setItem(storageKey, "new");
+        else localStorage.removeItem(storageKey);
+      }
+      const url = new URL(window.location.href);
+      if (id !== null) url.searchParams.set("session", String(id));
+      else url.searchParams.delete("session");
+      window.history.replaceState({}, "", url.toString());
+    },
+    [storageKey]
+  );
+
+  const openSession = useCallback(
+    async (sessionId: number) => {
+      try {
+        const data = await apiFetch<{
+          id: number;
+          mode: ChatMode;
+          messages: ChatMessage[];
+        }>(`/assistant/sessions/${sessionId}`);
+        syncSelectedSession(data.id);
+        setMode(data.mode || "client_sop");
+        setMessages(data.messages);
+      } catch (err) {
+        setRetentionNotice(err instanceof Error ? err.message : "Failed to load chat");
+      }
+    },
+    [syncSelectedSession]
+  );
+
   const loadSessions = useCallback(async () => {
     try {
       const data = await apiFetch<{
@@ -155,48 +196,73 @@ export default function AssistantPage() {
       }>("/assistant/sessions");
       setRetentionDays(data.retention_days);
       setSessions(data.sessions);
+      return data.sessions;
     } catch {
-      // ignore if unauthenticated
+      return [];
     }
   }, []);
 
   useEffect(() => {
-    if (ready && user) {
-      void loadSessions();
-    }
-  }, [ready, user, loadSessions]);
+    if (!ready || !user || initialRestoreDoneRef.current) return;
+    initialRestoreDoneRef.current = true;
 
-  const openSession = async (sessionId: number) => {
-    try {
-      const data = await apiFetch<{
-        id: number;
-        mode: ChatMode;
-        messages: ChatMessage[];
-      }>(`/assistant/sessions/${sessionId}`);
-      setActiveSessionId(data.id);
-      setMode(data.mode || "client_sop");
-      setMessages(data.messages);
-    } catch (err) {
-      setRetentionNotice(err instanceof Error ? err.message : "Failed to load chat");
-    }
-  };
+    void (async () => {
+      const loaded = await loadSessions();
+      if (loaded.length === 0) return;
+
+      const urlParam =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("session")
+          : null;
+      const saved =
+        urlParam || (storageKey && typeof window !== "undefined" ? localStorage.getItem(storageKey) : null);
+
+      if (saved === "new") return;
+
+      const savedId = saved ? Number(saved) : NaN;
+      const target =
+        Number.isFinite(savedId) && loaded.some((s) => s.id === savedId)
+          ? savedId
+          : loaded[0].id;
+
+      await openSession(target);
+    })();
+  }, [ready, user, storageKey, loadSessions, openSession]);
 
   const startNewChat = () => {
-    setActiveSessionId(null);
+    syncSelectedSession(null, true);
     setMessages([]);
     setQuestion("");
   };
 
-  const deleteSession = async (sessionId: number) => {
+  const requestDelete = (session: ChatSessionSummary) => {
+    setPendingDelete(session);
+    deleteDialogRef.current?.showModal();
+  };
+
+  const confirmDelete = async (session: ChatSessionSummary) => {
     try {
-      await apiFetch(`/assistant/sessions/${sessionId}`, { method: "DELETE" });
-      setSessions((prev) => prev.filter((s) => s.id !== sessionId));
-      if (activeSessionId === sessionId) {
-        setActiveSessionId(null);
+      await apiFetch(`/assistant/sessions/${session.id}`, { method: "DELETE" });
+      const remaining = sessions.filter((s) => s.id !== session.id);
+      setSessions(remaining);
+      if (activeSessionId === session.id) {
+        syncSelectedSession(null, true);
         setMessages([]);
       }
     } catch (err) {
       setRetentionNotice(err instanceof Error ? err.message : "Failed to delete chat");
+    }
+  };
+
+  const onDeleteDialogClose = () => {
+    const dlg = deleteDialogRef.current;
+    if (!dlg) return;
+    const choice = dlg.returnValue;
+    dlg.returnValue = "";
+    const target = pendingDelete;
+    setPendingDelete(null);
+    if (choice === "confirm" && target) {
+      void confirmDelete(target);
     }
   };
 
@@ -216,13 +282,10 @@ export default function AssistantPage() {
           ? `Auto-delete set to ${label} (${res.purged_count} older chat(s) removed).`
           : `Auto-delete set to ${label}.`
       );
-      await loadSessions();
-      if (res.purged_count > 0 && activeSessionId !== null) {
-        const stillExists = await apiFetch<{ sessions: ChatSessionSummary[] }>("/assistant/sessions");
-        if (!stillExists.sessions.some((s) => s.id === activeSessionId)) {
-          setActiveSessionId(null);
-          setMessages([]);
-        }
+      const remaining = await loadSessions();
+      if (activeSessionId !== null && !remaining.some((s) => s.id === activeSessionId)) {
+        syncSelectedSession(null, true);
+        setMessages([]);
       }
     } catch (err) {
       setRetentionNotice(err instanceof Error ? err.message : "Failed to save retention setting");
@@ -274,7 +337,6 @@ export default function AssistantPage() {
       let citations: CitationItem[] = [];
       let suggestedQuestions: string[] = [];
       let refIds: number[] = [];
-      let resolvedSessionId: number | null = currentSessionId;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -290,8 +352,7 @@ export default function AssistantPage() {
             if (!raw) continue;
             const parsed = JSON.parse(raw);
             if (currentEvent === "session" && parsed.session_id) {
-              resolvedSessionId = Number(parsed.session_id);
-              setActiveSessionId(resolvedSessionId);
+              syncSelectedSession(Number(parsed.session_id));
             }
             if (currentEvent === "tool_call") tools.push(parsed);
             if (currentEvent === "answer") {
@@ -331,8 +392,50 @@ export default function AssistantPage() {
     }
   };
 
+  const activeSession = sessions.find((s) => s.id === activeSessionId) || null;
+
   return (
     <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
+      {/* Native confirmation modal for deleting a chat */}
+      <dialog
+        ref={deleteDialogRef}
+        aria-labelledby="delete-chat-title"
+        onClose={onDeleteDialogClose}
+        className="m-auto w-full max-w-md rounded-xl border p-6 shadow-xl"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-color)",
+          color: "var(--text-primary)",
+        }}
+      >
+        <h1 id="delete-chat-title" className="text-lg font-bold">
+          Delete this conversation?
+        </h1>
+        <p className="mt-2 text-sm" style={{ color: "var(--text-secondary)" }}>
+          This will permanently remove{" "}
+          <strong className="text-slate-900 dark:text-white">
+            &ldquo;{pendingDelete?.title}&rdquo;
+          </strong>{" "}
+          and all of its messages from PostgreSQL.
+        </p>
+        <form method="dialog" className="mt-5 flex justify-end gap-2.5">
+          <button
+            value="cancel"
+            autoFocus
+            className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+            style={{ borderColor: "var(--border-color)" }}
+          >
+            Cancel
+          </button>
+          <button
+            value="confirm"
+            className="rounded-md bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700"
+          >
+            Delete Chat
+          </button>
+        </form>
+      </dialog>
+
       {/* Left Sidebar: Saved Chat History & Retention Settings */}
       <aside
         aria-label="Chat history"
@@ -415,7 +518,7 @@ export default function AssistantPage() {
                     <button
                       type="button"
                       aria-label={`Delete chat ${s.title}`}
-                      onClick={() => void deleteSession(s.id)}
+                      onClick={() => requestDelete(s)}
                       className="rounded px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40 shrink-0"
                     >
                       Delete
@@ -437,10 +540,10 @@ export default function AssistantPage() {
               Saved per user in PostgreSQL. Choose a mode next to Send.
             </p>
           </div>
-          {activeSessionId !== null && (
+          {activeSession && (
             <button
               type="button"
-              onClick={() => void deleteSession(activeSessionId)}
+              onClick={() => requestDelete(activeSession)}
               className="rounded-md border border-rose-500 px-3.5 py-2 text-sm font-medium text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40"
             >
               Delete Current Chat

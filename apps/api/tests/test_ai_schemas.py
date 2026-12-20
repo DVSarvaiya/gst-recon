@@ -93,20 +93,32 @@ def test_chat_graph_modes_isolation_and_no_truncation():
             {"gstin": "27AAACS1234F1Z5", "name": "Alpha Co", "filing_history": {"months_unfiled": 2}, "open_discrepancies": 2, "amount_at_risk": "10000.00"},
             {"gstin": "24AAACS9999F1Z1", "name": "Beta Co", "filing_history": {"months_unfiled": 1}, "open_discrepancies": 1, "amount_at_risk": "2000.00"},
         ],
-        "referenced_ids": [1, 2],
+        "open_discrepancies": [
+            {"id": 11, "type": "missing_in_2b", "state": "open", "supplier_gstin": "27AAACS1234F1Z5", "supplier_name": "Alpha Co", "amount_at_risk": 5000.0},
+            {"id": 22, "type": "missing_in_2b", "state": "open", "supplier_gstin": "24AAACS9999F1Z1", "supplier_name": "Beta Co", "amount_at_risk": 2000.0},
+            {"id": 33, "type": "tax_split_mismatch", "state": "open", "supplier_gstin": "24AAACS9999F1Z1", "supplier_name": "Beta Co", "amount_at_risk": 1500.0},
+        ],
     }
 
     # Random words, numbers, greetings, and gibberish must ask for valid input with NO suggested questions
     for bad_input in ("hello", "2", "1", "asdfghjk", "xyz123", "???"):
         bad_res = run_chat_query(tenant_id=1, period="2026-10", question=bad_input, mode="client_sop", context_data=ctx)
         assert bad_res["suggested_questions"] == []
+        assert bad_res["referenced_discrepancy_ids"] == []
         assert "Valid" in bad_res["answer"] or "valid" in bad_res["answer"]
+
+    # Abusive input is politely refused without calling tools or attaching items
+    abuse_res = run_chat_query(tenant_id=1, period="2026-10", question="you are an idiot", mode="client_sop", context_data=ctx)
+    assert abuse_res["tool_calls"] == []
+    assert abuse_res["referenced_discrepancy_ids"] == []
+    assert "Respectful" in abuse_res["answer"]
 
     # Ambiguous valid domain keyword returns clickable related questions
     ambig_res = run_chat_query(tenant_id=1, period="2026-10", question="months", mode="client_sop", context_data=ctx)
     assert len(ambig_res["suggested_questions"]) >= 2
     assert any("2" in q for q in ambig_res["suggested_questions"])
 
+    # Unfiled 2-month query only links Alpha Co's discrepancy (#11), not Beta Co (#22, #33)
     client_res = run_chat_query(
         tenant_id=1,
         period="2026-10",
@@ -117,7 +129,28 @@ def test_chat_graph_modes_isolation_and_no_truncation():
     assert "Alpha Co" in client_res["answer"]
     assert "Beta Co" not in client_res["answer"]
     assert "..." not in client_res["answer"]
+    assert client_res["referenced_discrepancy_ids"] == [11]
     assert all(t["tool"] != "search_gst_rules" for t in client_res["tool_calls"])
+
+    # SOP-only question should NOT attach unrelated invoice IDs
+    sop_res = run_chat_query(
+        tenant_id=1,
+        period="2026-10",
+        question="What does our client SOP say about tax head corrections?",
+        mode="client_sop",
+        context_data=ctx,
+    )
+    assert sop_res["referenced_discrepancy_ids"] == []
+
+    # Tax split query only links tax_split_mismatch items (#33)
+    tax_res = run_chat_query(
+        tenant_id=1,
+        period="2026-10",
+        question="Show items with IGST vs CGST tax split mismatch",
+        mode="client_sop",
+        context_data=ctx,
+    )
+    assert tax_res["referenced_discrepancy_ids"] == [33]
 
     rules_res = run_chat_query(
         tenant_id=1,

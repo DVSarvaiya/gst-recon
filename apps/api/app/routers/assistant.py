@@ -9,7 +9,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
 
-from app.ai.chat_graph import ALLOWED_RETENTION_DAYS, derive_chat_title, run_chat_query
+from app.ai.chat_graph import (
+    ALLOWED_RETENTION_DAYS,
+    derive_chat_title,
+    is_abusive_input,
+    run_chat_query,
+)
 from app.ai.rag.ingest import ChunkPayload
 from app.core.rate_limit import enforce_ai_rate_limit
 from app.core.tenant import TenantContext, get_tenant_context
@@ -210,6 +215,28 @@ async def chat_sse(
     __=Depends(enforce_ai_rate_limit),
     db: AsyncSession = Depends(get_db),
 ):
+    if is_abusive_input(payload.question):
+        async def abusive_stream():
+            yield {
+                "event": "answer",
+                "data": json.dumps(
+                    {
+                        "session_id": payload.session_id,
+                        "answer": (
+                            "## Please Keep Questions Respectful\n"
+                            "I cannot answer questions containing abusive or offensive language. "
+                            "Please rephrase your GST reconciliation question respectfully."
+                        ),
+                        "citations": [],
+                        "suggested_questions": [],
+                        "referenced_discrepancy_ids": [],
+                    }
+                ),
+            }
+            yield {"event": "done", "data": json.dumps({"status": "blocked"})}
+
+        return EventSourceResponse(abusive_stream())
+
     u_res = await db.execute(
         select(User).where(User.id == ctx.user_id, User.tenant_id == ctx.tenant_id)
     )
@@ -295,15 +322,26 @@ async def chat_sse(
     ).all()
 
     risk_by_gstin: dict[str, dict] = {}
-    referenced_ids = []
+    open_discrepancies: list[dict] = []
     for d, b in disc_rows:
         if d.state != "resolved":
-            referenced_ids.append(d.id)
+            open_discrepancies.append(
+                {
+                    "id": d.id,
+                    "type": d.type,
+                    "state": d.state,
+                    "supplier_gstin": b.supplier_gstin if b else "",
+                    "supplier_name": b.supplier_name if b else "",
+                    "amount_at_risk": float(d.amount_at_risk),
+                }
+            )
         if b:
             e = risk_by_gstin.setdefault(b.supplier_gstin, {"count": 0, "risk": Decimal("0.00")})
             if d.state != "resolved":
                 e["count"] += 1
                 e["risk"] += d.amount_at_risk
+
+    open_discrepancies.sort(key=lambda item: (-item["amount_at_risk"], item["id"]))
 
     vendor_dicts = [
         {
@@ -338,7 +376,7 @@ async def chat_sse(
         "summary": recon.summary_json if recon else {},
         "vendors": vendor_dicts,
         "kb_chunks": kb_chunks,
-        "referenced_ids": referenced_ids[:10],
+        "open_discrepancies": open_discrepancies,
     }
 
     async def event_stream():

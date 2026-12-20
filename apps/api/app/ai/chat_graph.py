@@ -92,6 +92,30 @@ NON_DOMAIN_SINGLETONS = {
     "thanks", "thank", "bye", "help", "abc", "xyz", "asdf", "qwerty",
 }
 
+ABUSIVE_WORDS_PATTERN = re.compile(
+    r"\b("
+    r"fuck(?:ing|er|ed|s)?|shit(?:ty|s)?|bitch(?:es|ing)?|asshole(?:s)?|"
+    r"bastard(?:s)?|dick(?:head|s)?|cunt(?:s)?|motherfucker(?:s)?|"
+    r"madarchod|behenchod|bhosdike|chutiya|gaandu|harami|kamina|kutti|"
+    r"idiot(?:s)?|moron(?:s)?|stupid|dumbass|slut(?:s)?|whore(?:s)?|"
+    r"bloody\s+hell|piss\s+off|screw\s+you"
+    r")\b",
+    flags=re.IGNORECASE,
+)
+
+MASKED_ABUSE_PATTERN = re.compile(
+    r"\b(f\*+c?k|s\*+t|b\*+ch|a\*+hole|m\*+f\*+)\b",
+    flags=re.IGNORECASE,
+)
+
+
+def is_abusive_input(question: str) -> bool:
+    """Detect abusive, profane, or offensive language using whole-word boundaries."""
+    text = (question or "").strip()
+    if not text:
+        return False
+    return bool(ABUSIVE_WORDS_PATTERN.search(text) or MASKED_ABUSE_PATTERN.search(text))
+
 
 ALLOWED_RETENTION_DAYS = {0, 7, 30, 90, 365}
 
@@ -284,10 +308,89 @@ def _fallback_answer(
     return "\n\n".join(sections)
 
 
+def _select_relevant_discrepancy_ids(
+    *,
+    question: str,
+    vendors: list[dict[str, Any]],
+    open_discrepancies: list[dict[str, Any]],
+) -> list[int]:
+    """Return ONLY discrepancy IDs genuinely relevant to the user's question."""
+    if not open_discrepancies:
+        return []
+    q_lower = question.lower()
+
+    # Pure SOP / policy questions shouldn't attach random invoice IDs unless vendor/items are asked
+    is_sop_only = (
+        any(k in q_lower for k in ("sop", "policy", "threshold", "tolerance", "approve", "who must"))
+        and not any(k in q_lower for k in ("which supplier", "which vendor", "unfiled", "not filed", "at risk"))
+    )
+    if is_sop_only:
+        return []
+
+    # 1. Check specific supplier name or GSTIN mentioned in the question
+    matched_gstins = {
+        str(v.get("gstin", "")).upper()
+        for v in vendors
+        if (v.get("gstin") and v["gstin"].lower() in q_lower)
+        or (v.get("name") and len(v["name"]) >= 4 and v["name"].lower().split()[0] in q_lower)
+    }
+    if matched_gstins:
+        return [
+            int(d["id"])
+            for d in open_discrepancies
+            if str(d.get("supplier_gstin", "")).upper() in matched_gstins
+        ][:6]
+
+    # 2. Check specific discrepancy type keywords
+    type_keywords = {
+        "tax_split_mismatch": ("tax split", "tax head", "igst", "cgst", "sgst", "place of supply"),
+        "probable_gstin_typo": ("gstin typo", "wrong gstin", "invalid gstin", "gstin mismatch"),
+        "missing_in_2b": ("missing in 2b", "missing from gstr-2b", "not in 2b", "not filed", "unfiled", "non-filing", "haven't filed", "hasn't filed"),
+        "rounding": ("rounding", "tolerance"),
+        "duplicate": ("duplicate", "double entry"),
+        "period_mismatch": ("period mismatch", "wrong period"),
+        "invoice_format": ("invoice format", "invoice number format"),
+    }
+    target_types = {
+        dtype
+        for dtype, kws in type_keywords.items()
+        if any(kw in q_lower for kw in kws)
+    }
+
+    # If user asked about unfiled / 2+ months suppliers, align IDs to those exact unfiled suppliers
+    if "missing_in_2b" in target_types and any(k in q_lower for k in ("supplier", "vendor", "filed", "filing", "month")):
+        wants_two_plus = bool(re.search(r"\b(2|two)\b", q_lower))
+        unfiled_gstins = {
+            str(v["gstin"]).upper()
+            for v in vendors
+            if int(v.get("months_unfiled", 0)) >= (2 if wants_two_plus else 1)
+        }
+        ids = [
+            int(d["id"])
+            for d in open_discrepancies
+            if str(d.get("supplier_gstin", "")).upper() in unfiled_gstins
+        ]
+        if ids:
+            return ids[:6]
+
+    if target_types:
+        return [
+            int(d["id"])
+            for d in open_discrepancies
+            if d.get("type") in target_types
+        ][:6]
+
+    # 3. High-risk items only when user explicitly asks about ITC at risk / risky invoices
+    if any(k in q_lower for k in ("itc at risk", "stuck", "risky", "highest risk", "top risk")):
+        return [int(d["id"]) for d in open_discrepancies[:5]]
+
+    return []
+
+
 def route_and_answer(state: ChatGraphState, context_data: dict[str, Any] | None = None) -> dict[str, Any]:
     """
     Assistant chat graph node using fixed parameterized tools, mode-isolated RAG, and configured LLM.
-    Short/vague inputs return targeted suggested questions for precise answers.
+    Short/vague inputs return targeted suggested questions; abusive inputs are refused.
     """
     question = (state.get("question") or "").strip()
     mode = state.get("mode") or "client_sop"
@@ -297,6 +400,19 @@ def route_and_answer(state: ChatGraphState, context_data: dict[str, Any] | None 
 
     tool_calls: list[dict[str, Any]] = []
     citations: list[dict[str, Any]] = []
+
+    if is_abusive_input(question):
+        return {
+            "answer": (
+                "## Please Keep Questions Respectful\n"
+                "I cannot answer questions containing abusive or offensive language. "
+                "Please rephrase your GST reconciliation question respectfully."
+            ),
+            "tool_calls": [],
+            "citations": [],
+            "suggested_questions": [],
+            "referenced_discrepancy_ids": [],
+        }
 
     if _is_invalid_or_gibberish(question):
         return {
@@ -402,12 +518,18 @@ def route_and_answer(state: ChatGraphState, context_data: dict[str, Any] | None 
     if llm_answer and "Reference material only" not in answer:
         answer += "\n\n_Reference material only, not tax advice; verify with a qualified professional._"
 
+    relevant_ids = _select_relevant_discrepancy_ids(
+        question=question,
+        vendors=vendors,
+        open_discrepancies=data.get("open_discrepancies", []),
+    )
+
     return {
         "answer": answer,
         "tool_calls": tool_calls,
         "citations": citations,
         "suggested_questions": [],
-        "referenced_discrepancy_ids": data.get("referenced_ids", []),
+        "referenced_discrepancy_ids": relevant_ids,
     }
 
 
