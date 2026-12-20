@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import Any, Optional, TypedDict
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class RootCause(str, Enum):
@@ -29,6 +29,23 @@ class Diagnosis(BaseModel):
     explanation: str
     recommended_action: str
     citations: list[str] = Field(default_factory=list)
+
+    @field_validator("citations", mode="before")
+    @classmethod
+    def _coerce_citations(cls, value: Any) -> Any:
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            return value
+        normalized: list[str] = []
+        for item in value:
+            if isinstance(item, dict):
+                text = str(item.get("section") or item.get("source") or item.get("title") or item).strip()
+            else:
+                text = str(item).strip()
+            if text:
+                normalized.append(text)
+        return normalized
 
 
 class EmailDraft(BaseModel):

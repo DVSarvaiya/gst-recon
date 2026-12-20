@@ -182,13 +182,21 @@ def _deterministic_investigate(
                 citations=[],
             )
 
-        # 5. Rounding within tolerance
-        if Decimal("0.00") < total_diff <= tolerance_amount:
+        # 5. Rounding within strict or near-tolerance band
+        if Decimal("0.00") < total_diff <= (tolerance_amount * Decimal("2")):
+            strict = total_diff <= tolerance_amount
             return Diagnosis(
                 root_cause=RootCause.ROUNDING,
-                confidence=0.96,
-                explanation=f"Supplier GSTIN and invoice number match; invoice totals differ by Rs {total_diff} within configured rounding tolerance.",
-                recommended_action="Approve tolerance match and claim ITC capped at the GSTR-2B tax amount.",
+                confidence=0.96 if strict else 0.76,
+                explanation=(
+                    f"Supplier GSTIN and invoice number match; invoice totals differ by Rs {total_diff} "
+                    f"{'within configured rounding tolerance' if strict else 'just above strict Rs ' + str(tolerance_amount) + ' tolerance (needs review)'}."
+                ),
+                recommended_action=(
+                    "Approve tolerance match and claim ITC capped at the GSTR-2B tax amount."
+                    if strict
+                    else "Review amount difference exceeding strict tolerance before approving or requesting a credit note."
+                ),
                 citations=[],
             )
 

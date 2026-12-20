@@ -1,87 +1,92 @@
 {
   "mode": "llm",
+  "model": "openai/gpt-oss-20b",
   "seed": 2026,
   "noise_level": 0.25,
-  "total": 8,
-  "accuracy": 1.0,
+  "target_total": 80,
+  "total": 41,
+  "cache_hits": 41,
+  "new_calls": 0,
+  "accuracy": 0.9268,
   "schema_validity": 1.0,
   "fallback_count": 0,
-  "avg_latency_ms": 1674.15,
-  "avg_tokens": 1518.2,
+  "avg_latency_ms": 1709.98,
+  "avg_tokens": 1510.1,
   "per_class": {
     "duplicate": {
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "support": 1
+      "support": 6
     },
     "gstin_typo": {
-      "precision": 1.0,
+      "precision": 0.625,
       "recall": 1.0,
-      "f1": 1.0,
-      "support": 1
+      "f1": 0.7692,
+      "support": 5
     },
     "invoice_format": {
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "support": 1
+      "support": 5
     },
     "period_mismatch": {
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "support": 1
+      "support": 5
     },
     "rounding": {
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "support": 1
+      "support": 5
     },
     "supplier_not_filed": {
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "support": 1
+      "support": 5
     },
     "tax_split": {
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "support": 1
+      "support": 5
     },
     "unknown": {
       "precision": 1.0,
-      "recall": 1.0,
-      "f1": 1.0,
-      "support": 1
+      "recall": 0.4,
+      "f1": 0.5714,
+      "support": 5
     }
   },
   "confusion": {
     "duplicate": {
-      "duplicate": 1
+      "duplicate": 6
     },
     "invoice_format": {
-      "invoice_format": 1
+      "invoice_format": 5
     },
     "supplier_not_filed": {
-      "supplier_not_filed": 1
+      "supplier_not_filed": 5
     },
     "unknown": {
-      "unknown": 1
+      "gstin_typo": 3,
+      "unknown": 2
     },
     "period_mismatch": {
-      "period_mismatch": 1
+      "period_mismatch": 5
     },
     "gstin_typo": {
-      "gstin_typo": 1
+      "gstin_typo": 5
     },
     "rounding": {
-      "rounding": 1
+      "rounding": 5
     },
     "tax_split": {
-      "tax_split": 1
+      "tax_split": 5
     }
   }
 }

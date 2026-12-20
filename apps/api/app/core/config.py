@@ -51,7 +51,7 @@ class Settings(BaseSettings):
     AI_MAX_TOKENS: int = 4096
     AI_TIMEOUT_SECONDS: int = 25
     AI_RATE_LIMIT_PER_MINUTE: int = 30
-    RAG_MIN_SIMILARITY: float = 0.52
+    RAG_MIN_SIMILARITY: float = 0.50
 
     @property
     def effective_llm_api_key(self) -> str:

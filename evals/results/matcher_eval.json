@@ -1,16 +1,16 @@
 {
   "seed": 2026,
   "noise_level": 0.25,
-  "overall_f1": 0.9492,
-  "precision": 0.9492,
-  "recall": 0.9492,
-  "hard_case_accuracy": 0.5062,
+  "overall_f1": 1.0,
+  "precision": 1.0,
+  "recall": 1.0,
+  "hard_case_accuracy": 1.0,
   "hard_case_count": 162,
   "per_class": {
     "candidate_match": {
-      "precision": 0.8268,
+      "precision": 1.0,
       "recall": 1.0,
-      "f1": 0.9052,
+      "f1": 1.0,
       "support": 105
     },
     "duplicate": {
@@ -27,20 +27,20 @@
     },
     "matched_with_tolerance": {
       "precision": 1.0,
-      "recall": 0.7317,
-      "f1": 0.8451,
+      "recall": 1.0,
+      "f1": 1.0,
       "support": 82
     },
     "missing_in_2b": {
       "precision": 1.0,
-      "recall": 0.8487,
-      "f1": 0.9182,
+      "recall": 1.0,
+      "f1": 1.0,
       "support": 119
     },
     "missing_in_books": {
       "precision": 1.0,
-      "recall": 0.5135,
-      "f1": 0.6786,
+      "recall": 1.0,
+      "f1": 1.0,
       "support": 37
     },
     "period_mismatch": {
@@ -51,8 +51,8 @@
     },
     "probable_gstin_typo": {
       "precision": 1.0,
-      "recall": 0.6716,
-      "f1": 0.8036,
+      "recall": 1.0,
+      "f1": 1.0,
       "support": 67
     },
     "tax_split_mismatch": {
@@ -70,23 +70,19 @@
       "matched": 1059
     },
     "matched_with_tolerance": {
-      "matched_with_tolerance": 60,
-      "candidate_match": 22
+      "matched_with_tolerance": 82
     },
     "tax_split_mismatch": {
       "tax_split_mismatch": 45
     },
     "missing_in_2b": {
-      "missing_in_2b": 101,
-      "unmatched": 18
+      "missing_in_2b": 119
     },
     "probable_gstin_typo": {
-      "probable_gstin_typo": 45,
-      "unmatched": 22
+      "probable_gstin_typo": 67
     },
     "missing_in_books": {
-      "unmatched": 18,
-      "missing_in_books": 19
+      "missing_in_books": 37
     },
     "period_mismatch": {
       "period_mismatch": 30

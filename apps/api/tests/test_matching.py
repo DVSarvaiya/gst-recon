@@ -98,3 +98,31 @@ def test_stage6_duplicates_and_leftovers():
     res = reconcile_invoices(books, g2b, MatchConfig())
     disc_types = {d.type for d in res.discrepancies}
     assert disc_types == {"duplicate", "missing_in_2b", "missing_in_books"}
+
+
+def test_consecutive_serial_invoices_not_falsely_paired():
+    books = [_inv(1, inv_no="TRP/26/10001")]
+    g2b = [_inv(10, inv_no="TRP/26/10002")]
+    res = reconcile_invoices(books, g2b, MatchConfig())
+    assert len(res.matches) == 0
+    assert {d.type for d in res.discrepancies} == {"missing_in_2b", "missing_in_books"}
+
+
+def test_near_tolerance_routes_to_needs_review_not_invoice_format():
+    books = [_inv(1, inv_no="SF/26/101", total="59007.00")]
+    g2b = [_inv(10, inv_no="SF/26/101", total="59000.00")]
+    res = reconcile_invoices(books, g2b, MatchConfig(tolerance_amount=Decimal("5.00")))
+    assert len(res.matches) == 1
+    assert res.matches[0].stage == "tolerance"
+    assert res.discrepancies[0].type == "rounding"
+    assert res.discrepancies[0].state == "needs_review"
+
+
+def test_combined_gstin_typo_and_invoice_format_routes_to_needs_review():
+    books = [_inv(1, gstin="24AAACS1234F1ZY", inv_no="CG/20260001A")]
+    g2b = [_inv(10, gstin="24AAACS1235F1ZY", inv_no="CG/20260001")]
+    res = reconcile_invoices(books, g2b, MatchConfig())
+    assert len(res.matches) == 1
+    assert res.matches[0].stage == "fuzzy_gstin"
+    assert res.discrepancies[0].type == "probable_gstin_typo"
+    assert res.discrepancies[0].state == "needs_review"

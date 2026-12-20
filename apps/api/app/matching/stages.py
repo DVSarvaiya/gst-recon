@@ -78,6 +78,24 @@ def _is_tax_split_diff(book: dict, gstr2b: dict) -> bool:
     )
 
 
+def _is_consecutive_serial_pair(inv_a: str, inv_b: str) -> bool:
+    """
+    Detect distinct sequential invoice numbers (e.g. TRP2610001 vs TRP2610002)
+    so fuzzy matching does not falsely pair consecutive bills of identical value.
+    """
+    import re
+
+    ma = re.fullmatch(r"^(.*?)(\d+)$", inv_a)
+    mb = re.fullmatch(r"^(.*?)(\d+)$", inv_b)
+    if not ma or not mb:
+        return False
+    prefix_a, digits_a = ma.groups()
+    prefix_b, digits_b = mb.groups()
+    if prefix_a != prefix_b or len(digits_a) != len(digits_b):
+        return False
+    return 1 <= abs(int(digits_a) - int(digits_b)) <= 2
+
+
 def run_matching_stages(
     book_rows: list[dict],
     gstr2b_rows: list[dict],
@@ -125,7 +143,9 @@ def run_matching_stages(
                 )
                 break
 
-    # Stage 2: Tolerance match (same GSTIN + inv_no_norm, amount diff <= tolerance, within date window, tax heads agree)
+    # Stage 2: Tolerance match (same GSTIN + inv_no_norm, within date window, tax heads agree)
+    # Within tolerance_amount -> open (confidence 0.96); just over (<= 2x tolerance and <= 1%) -> needs_review (0.76)
+    extended_tol = config.tolerance_amount * Decimal("2")
     for b in book_rows:
         if b["id"] in used_books:
             continue
@@ -133,22 +153,34 @@ def run_matching_stages(
         for g in candidates:
             if g["id"] in used_2b:
                 continue
-            total_diff = abs(Decimal(str(b["total"])) - Decimal(str(g["total"])))
+            b_total = Decimal(str(b["total"]))
+            g_total = Decimal(str(g["total"]))
+            total_diff = abs(b_total - g_total)
             days_diff = _date_diff_days(b["inv_date"], g["inv_date"])
-            if (
-                total_diff <= config.tolerance_amount
-                and days_diff <= config.date_window_days
-                and _tax_heads_agree(b, g, config.tolerance_amount)
-            ):
+            if days_diff > config.date_window_days:
+                continue
+            within_strict = total_diff <= config.tolerance_amount and _tax_heads_agree(
+                b, g, config.tolerance_amount
+            )
+            denom = max(b_total, g_total, Decimal("1.00"))
+            within_extended = (
+                not within_strict
+                and total_diff <= extended_tol
+                and float(total_diff / denom) <= 0.01
+                and _tax_heads_agree(b, g, extended_tol)
+            )
+            if within_strict or within_extended:
                 used_books.add(b["id"])
                 used_2b.add(g["id"])
+                conf = 0.96 if within_strict else 0.76
+                state = "open" if conf >= config.confidence_threshold else "needs_review"
                 m_idx = len(matches)
                 matches.append(
                     MatchRecord(
                         book_id=b["id"],
                         gstr2b_id=g["id"],
                         stage="tolerance",
-                        confidence=0.96,
+                        confidence=conf,
                         status="matched_with_tolerance",
                     )
                 )
@@ -159,12 +191,13 @@ def run_matching_stages(
                         gstr2b_id=g["id"],
                         match_index=m_idx,
                         amount_at_risk=total_diff,
-                        confidence=0.96,
-                        state="open",
+                        confidence=conf,
+                        state=state,
                         details={
                             "book_total": str(b["total"]),
                             "gstr2b_total": str(g["total"]),
                             "diff": str(total_diff),
+                            "within_strict_tolerance": within_strict,
                         },
                     )
                 )
@@ -282,6 +315,11 @@ def run_matching_stages(
             if amt_diff_pct > 0.01:
                 continue
 
+            if b["inv_no_norm"] == g["inv_no_norm"] and b["inv_no_raw"].upper() == g["inv_no_raw"].upper():
+                continue
+            if _is_consecutive_serial_pair(b["inv_no_norm"], g["inv_no_norm"]):
+                continue
+
             sim_norm = float(fuzz.ratio(b["inv_no_norm"], g["inv_no_norm"]))
             sim_raw = float(fuzz.ratio(b["inv_no_raw"].upper(), g["inv_no_raw"].upper()))
             sim = max(sim_norm, sim_raw)
@@ -323,17 +361,20 @@ def run_matching_stages(
                 )
             )
 
-    # Stage 4: Fuzzy GSTIN (same inv_no_norm and amount, GSTIN differs by 1 to 2 chars)
+    # Stage 4: Fuzzy GSTIN (exact inv_no_norm first, then fuzzy inv_no_norm fallback; GSTIN differs by 1 to 2 chars)
     unmatched_2b_by_inv: dict[str, list[dict]] = {}
+    unmatched_2b_all: list[dict] = []
     for g in gstr2b_rows:
         if g["id"] not in used_2b:
             unmatched_2b_by_inv.setdefault(g["inv_no_norm"], []).append(g)
+            unmatched_2b_all.append(g)
 
     for b in book_rows:
         if b["id"] in used_books:
             continue
         best_g = None
         best_dist = 99
+        best_fuzzy_inv = False
         for g in unmatched_2b_by_inv.get(b["inv_no_norm"], []):
             if g["id"] in used_2b:
                 continue
@@ -346,10 +387,35 @@ def run_matching_stages(
                 best_dist = dist
                 best_g = g
 
+        # Fallback: combined GSTIN typo + invoice number format variation
+        if best_g is None:
+            for g in unmatched_2b_all:
+                if g["id"] in used_2b:
+                    continue
+                total_diff = abs(Decimal(str(b["total"])) - Decimal(str(g["total"])))
+                days_diff = _date_diff_days(b["inv_date"], g["inv_date"])
+                if total_diff > config.tolerance_amount or days_diff > config.date_window_days:
+                    continue
+                if _is_consecutive_serial_pair(b["inv_no_norm"], g["inv_no_norm"]):
+                    continue
+                dist = Levenshtein.distance(b["supplier_gstin"], g["supplier_gstin"])
+                if 1 <= dist <= 2:
+                    sim = max(
+                        float(fuzz.ratio(b["inv_no_norm"], g["inv_no_norm"])),
+                        float(fuzz.ratio(b["inv_no_raw"].upper(), g["inv_no_raw"].upper())),
+                    )
+                    if sim >= config.fuzzy_invoice_threshold and dist < best_dist:
+                        best_dist = dist
+                        best_g = g
+                        best_fuzzy_inv = True
+
         if best_g is not None:
             used_books.add(b["id"])
             used_2b.add(best_g["id"])
-            conf = 0.88 if best_dist == 1 else 0.78
+            if best_fuzzy_inv:
+                conf = 0.76
+            else:
+                conf = 0.88 if best_dist == 1 else 0.78
             needs_human_review = conf < config.confidence_threshold
             m_idx = len(matches)
             matches.append(
@@ -374,6 +440,7 @@ def run_matching_stages(
                         "book_gstin": b["supplier_gstin"],
                         "gstr2b_gstin": best_g["supplier_gstin"],
                         "edit_distance": best_dist,
+                        "combined_invoice_format": best_fuzzy_inv,
                     },
                 )
             )

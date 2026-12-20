@@ -89,10 +89,11 @@ def _citations_grounded(answer: str, retrieved: list[dict[str, Any]]) -> bool:
     return True
 
 
-def evaluate_rag(*, mode: str = "fallback") -> dict[str, Any]:
+def evaluate_rag(*, mode: str = "fallback", split: str = "test") -> dict[str, Any]:
     tenant_id = asyncio.run(_ensure_seeded_db())
     seed_dir = Path(__file__).resolve().parents[1] / "data_gen" / "kb_seed"
-    questions = json.loads((seed_dir / "rag_eval_questions.json").read_text(encoding="utf-8"))
+    q_file = seed_dir / f"rag_{split}_questions.json"
+    questions = json.loads(q_file.read_text(encoding="utf-8"))
 
     in_corpus = [q for q in questions if not q.get("out_of_corpus")]
     out_of_corpus = [q for q in questions if q.get("out_of_corpus")]
@@ -194,6 +195,7 @@ def evaluate_rag(*, mode: str = "fallback") -> dict[str, Any]:
     total_ooc = len(out_of_corpus)
     return {
         "mode": mode,
+        "split": split,
         "in_corpus_total": total_in,
         "out_of_corpus_total": total_ooc,
         "retrieval": {
@@ -221,14 +223,18 @@ def evaluate_rag(*, mode: str = "fallback") -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate pgvector RAG retrieval and grounded generation")
     parser.add_argument("--mode", choices=["fallback", "llm"], default="fallback")
+    parser.add_argument("--split", choices=["dev", "test"], default="test")
     parser.add_argument("--min-hit-rate", type=float, default=0.85)
     parser.add_argument("--min-ooc-refusal", type=float, default=0.60)
-    parser.add_argument("--out", type=Path, default=Path("evals/results/rag_eval.json"))
+    parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
 
-    res = evaluate_rag(mode=args.mode)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(res, indent=2), encoding="utf-8")
+    res = evaluate_rag(mode=args.mode, split=args.split)
+    out_path = args.out or Path(
+        "evals/results/rag_eval.json" if args.split == "test" else "evals/results/rag_dev_eval.json"
+    )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(res, indent=2), encoding="utf-8")
 
     ret = res["retrieval"]
     gen = res["generation"]

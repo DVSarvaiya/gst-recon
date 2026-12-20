@@ -1,19 +1,23 @@
 {
   "mode": "fallback",
+  "model": "deterministic-investigator",
   "seed": 2026,
   "noise_level": 0.25,
+  "target_total": 80,
   "total": 80,
+  "cache_hits": 0,
+  "new_calls": 80,
   "accuracy": 1.0,
   "schema_validity": 1.0,
   "fallback_count": 80,
-  "avg_latency_ms": 40.35,
+  "avg_latency_ms": 39.24,
   "avg_tokens": 0.0,
   "per_class": {
     "duplicate": {
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "support": 11
+      "support": 10
     },
     "gstin_typo": {
       "precision": 1.0,
@@ -25,7 +29,7 @@
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "support": 11
+      "support": 10
     },
     "period_mismatch": {
       "precision": 1.0,
@@ -43,7 +47,7 @@
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "support": 11
+      "support": 10
     },
     "tax_split": {
       "precision": 1.0,
@@ -55,21 +59,21 @@
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "support": 7
+      "support": 10
     }
   },
   "confusion": {
     "duplicate": {
-      "duplicate": 11
+      "duplicate": 10
     },
     "invoice_format": {
-      "invoice_format": 11
+      "invoice_format": 10
     },
     "supplier_not_filed": {
-      "supplier_not_filed": 11
+      "supplier_not_filed": 10
     },
     "unknown": {
-      "unknown": 7
+      "unknown": 10
     },
     "period_mismatch": {
       "period_mismatch": 10

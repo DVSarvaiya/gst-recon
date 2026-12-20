@@ -28,15 +28,16 @@ def build_readme_eval_section(results_dir: Path) -> str:
     if rag:
         ret = rag["retrieval"]
         gen = rag["generation"]
+        split_label = rag.get("split", "test")
         rows.append(
-            f"| **RAG Retrieval** (`evals/rag_eval.py` via pgvector) | "
+            f"| **RAG Retrieval** (`evals/rag_eval.py`, `{split_label}` split via pgvector) | "
             f"{rag['in_corpus_total']} in-corpus ({ret['paraphrase_total']} paraphrases) + {rag['out_of_corpus_total']} out-of-corpus | "
             f"`Hit@4 >= 0.85` | **Hit@4 {ret['hit_rate_at_4']:.4f}, MRR {ret['mrr']:.4f}, "
             f"Paraphrase {ret['paraphrase_hit_rate_at_4']:.4f}, OOC Refusal {ret['ooc_refusal_rate']:.4f}** |"
         )
         rows.append(
             f"| **RAG Generation** (`evals/rag_eval.py`, `{rag['mode']}`) | "
-            f"Citation grounding & OOC refusal | Grounded citations | "
+            f"Citation grounding & OOC refusal (`{split_label}` split) | Grounded citations | "
             f"**Citation Grounding {gen['citation_grounding_rate']:.4f}, OOC Refusal {gen['ooc_generation_refusal_rate']:.4f}** |"
         )
     if agent_fb:
@@ -47,9 +48,11 @@ def build_readme_eval_section(results_dir: Path) -> str:
             f"Fallback {agent_fb['fallback_count']}/{agent_fb['total']}, Avg {agent_fb['avg_latency_ms']:.2f} ms** |"
         )
     if agent_llm:
+        model_label = agent_llm.get("model", "LLM")
+        target_tot = agent_llm.get("target_total", agent_llm["total"])
         rows.append(
-            f"| **Agent Eval (Live LLM)** (`evals/agent_eval.py`) | "
-            f"{agent_llm['total']} items (seed={agent_llm['seed']}, noise={agent_llm['noise_level']}, no `discrepancy_type` hint) | "
+            f"| **Agent Eval (Live LLM: `{model_label}`)** (`evals/agent_eval.py`) | "
+            f"{agent_llm['total']}/{target_tot} cached items (seed={agent_llm['seed']}, noise={agent_llm['noise_level']}, no `discrepancy_type` hint) | "
             f"`Acc >= 0.80`, `Fallback = 0` | **Acc {agent_llm['accuracy']:.4f}, Schema {agent_llm['schema_validity']:.4f}, "
             f"Fallback {agent_llm['fallback_count']}/{agent_llm['total']}, Avg {agent_llm['avg_latency_ms']:.2f} ms, "
             f"{agent_llm['avg_tokens']} tok/item** |"
@@ -73,11 +76,13 @@ def build_readme_eval_section(results_dir: Path) -> str:
         lines.append("")
 
     lines.append(
-        "> **Limitations:** All invoice matching and agent evaluations run on synthetic datasets "
-        "(development seed `42`, held-out evaluation seed `2026`, `noise_level=0.25`) rather than production taxpayer filings. "
-        "Combined errors (e.g., simultaneous GSTIN typo and invoice number variation, or amounts just over the Rs 5.00 tolerance) "
-        "can require human confirmation in **Needs Review**, and GST-adjacent out-of-corpus queries can pass cosine retrieval "
-        "before being refused during generation."
+        "> **Limitations:** All matching and agent evaluations run on synthetic datasets rather than production taxpayer filings, "
+        "with strict dev/held-out separation: matcher logic was developed on `seed=42` and evaluated on held-out `seed=2026` (`noise_level=0.25`), "
+        "while `RAG_MIN_SIMILARITY=0.50` was calibrated on `data_gen/kb_seed/rag_dev_questions.json` and evaluated on held-out "
+        "`data_gen/kb_seed/rag_test_questions.json`. Combined errors (simultaneous GSTIN typo and invoice format variation, or near-tolerance "
+        "differences above Rs 5.00) surface as low-confidence **Needs Review** items requiring human confirmation, and GST-adjacent "
+        "out-of-corpus queries can pass cosine retrieval before being refused during generation. Live LLM agent calls are persistently "
+        "cached per item in `evals/results/agent_llm_cache.json` so batches can accumulate toward the 80-item target across free-tier daily caps."
     )
     return "\n".join(lines)
 

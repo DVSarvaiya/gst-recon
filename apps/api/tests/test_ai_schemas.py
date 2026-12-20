@@ -180,3 +180,66 @@ def test_chat_retention_defaults_and_title_helper():
     long_q = "x" * 100
     assert len(derive_chat_title(long_q)) == 64
     assert derive_chat_title(long_q).endswith("...")
+
+
+def test_diagnosis_coerces_numeric_and_dict_citations():
+    diag = Diagnosis(
+        root_cause=RootCause.DUPLICATE,
+        confidence=0.95,
+        explanation="Duplicate entry in purchase register.",
+        recommended_action="Remove duplicate entry.",
+        citations=[25, {"section": "SOP-2"}, "  gst_rules.md  ", ""],
+    )
+    assert diag.citations == ["25", "SOP-2", "gst_rules.md"]
+
+
+def test_agent_eval_cached_only_resumes_from_cache(tmp_path):
+    import json
+
+    from app.core.config import get_settings
+    from app.matching.engine import reconcile_invoices
+    from app.matching.stages import MatchConfig
+    from data_gen.generate import generate_dataset
+    from evals.agent_eval import evaluate_agent
+
+    ds = generate_dataset(num_invoices=600, seed=42, noise_level=0.25)
+    res = reconcile_invoices(ds["book_rows"], ds["gstr2b_rows"], MatchConfig())
+    labels_by_pair = {
+        (lbl["book_id"], lbl["gstr2b_id"]): lbl["expected_root_cause"]
+        for lbl in ds["labels"]
+    }
+    model_id = get_settings().LLM_MODEL
+    cache_file = tmp_path / "agent_llm_cache.json"
+
+    cache_data = {}
+    for d in res.discrepancies:
+        expected_rc = labels_by_pair.get((d.book_id, d.gstr2b_id))
+        if expected_rc is None:
+            continue
+        key = f"42:0.25:{model_id}:{d.book_id}:{d.gstr2b_id}"
+        cache_data[key] = {
+            "model": model_id,
+            "discrepancy_type": d.type,
+            "expected_root_cause": expected_rc,
+            "pred_root_cause": expected_rc,
+            "schema_valid": True,
+            "latency_ms": 120.0,
+            "tokens": 500,
+            "diagnosis": None,
+        }
+    cache_file.write_text(json.dumps(cache_data), encoding="utf-8")
+
+    summary = evaluate_agent(
+        mode="llm",
+        sample_limit=2,
+        seed=42,
+        noise_level=0.25,
+        cached_only=True,
+        cache_path=cache_file,
+    )
+    assert summary["total"] == 2
+    assert summary["cache_hits"] == 2
+    assert summary["new_calls"] == 0
+    assert summary["fallback_count"] == 0
+    assert summary["accuracy"] == 1.0
+

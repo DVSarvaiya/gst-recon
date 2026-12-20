@@ -88,10 +88,11 @@ PYTHONPATH=apps/api:. pytest apps/api/tests -v --cov=apps/api/app --cov-report=t
 ### Synthetic Data & Honest Eval Scripts
 ```bash
 PYTHONPATH=apps/api:. python -m data_gen.generate --out data_gen/output --seed 2026 --noise-level 0.25
-PYTHONPATH=apps/api:. python -m evals.matcher_eval --min-f1 0.90
-PYTHONPATH=apps/api:. python -m evals.rag_eval --mode fallback --min-hit-rate 0.85
+PYTHONPATH=apps/api:. python -m evals.matcher_eval --seed 2026 --min-f1 0.90
+PYTHONPATH=apps/api:. python -m evals.rag_eval --split test --mode fallback --min-hit-rate 0.85
 PYTHONPATH=apps/api:. python -m evals.agent_eval --mode fallback --min-accuracy 0.80
-PYTHONPATH=apps/api:. python -m evals.agent_eval --mode llm --limit 20 --delay 2.5
+PYTHONPATH=apps/api:. python -m evals.agent_eval --mode llm --limit 80 --batch-size 20 --delay 13.5
+PYTHONPATH=apps/api:. python -m evals.agent_eval --mode llm --limit 80 --cached-only
 PYTHONPATH=apps/api:. python -m evals.report
 ```
 
@@ -111,30 +112,30 @@ npm run build
 <!-- EVAL_RESULTS_START -->
 | Suite | Scope | Target | Measured Result |
 | :--- | :--- | :--- | :--- |
-| **Matcher Eval** (`evals/matcher_eval.py`) | 1574 items (seed=2026, noise=0.25) | `F1 >= 0.90` | **P 0.9492, R 0.9492, F1 0.9492** (Hard cases: 0.5062) |
-| **RAG Retrieval** (`evals/rag_eval.py` via pgvector) | 30 in-corpus (12 paraphrases) + 10 out-of-corpus | `Hit@4 >= 0.85` | **Hit@4 0.9000, MRR 0.8833, Paraphrase 0.7500, OOC Refusal 0.7000** |
-| **RAG Generation** (`evals/rag_eval.py`, `llm`) | Citation grounding & OOC refusal | Grounded citations | **Citation Grounding 0.9000, OOC Refusal 1.0000** |
-| **Agent Eval (Fallback)** (`evals/agent_eval.py`) | 80 items (seed=2026, noise=0.25, no `discrepancy_type` hint) | `Acc >= 0.80`, `Schema >= 0.99` | **Acc 1.0000, Schema 1.0000, Fallback 80/80, Avg 40.35 ms** |
-| **Agent Eval (Live LLM)** (`evals/agent_eval.py`) | 8 items (seed=2026, noise=0.25, no `discrepancy_type` hint) | `Acc >= 0.80`, `Fallback = 0` | **Acc 1.0000, Schema 1.0000, Fallback 0/8, Avg 1674.15 ms, 1518.2 tok/item** |
+| **Matcher Eval** (`evals/matcher_eval.py`) | 1574 items (seed=2026, noise=0.25) | `F1 >= 0.90` | **P 1.0000, R 1.0000, F1 1.0000** (Hard cases: 1.0) |
+| **RAG Retrieval** (`evals/rag_eval.py`, `test` split via pgvector) | 18 in-corpus (9 paraphrases) + 6 out-of-corpus | `Hit@4 >= 0.85` | **Hit@4 0.9444, MRR 0.8796, Paraphrase 0.8889, OOC Refusal 0.8333** |
+| **RAG Generation** (`evals/rag_eval.py`, `fallback`) | Citation grounding & OOC refusal (`test` split) | Grounded citations | **Citation Grounding 1.0000, OOC Refusal 0.8333** |
+| **Agent Eval (Fallback)** (`evals/agent_eval.py`) | 80 items (seed=2026, noise=0.25, no `discrepancy_type` hint) | `Acc >= 0.80`, `Schema >= 0.99` | **Acc 1.0000, Schema 1.0000, Fallback 80/80, Avg 39.24 ms** |
+| **Agent Eval (Live LLM: `openai/gpt-oss-20b`)** (`evals/agent_eval.py`) | 41/80 cached items (seed=2026, noise=0.25, no `discrepancy_type` hint) | `Acc >= 0.80`, `Fallback = 0` | **Acc 0.9268, Schema 1.0000, Fallback 0/41, Avg 1709.98 ms, 1510.1 tok/item** |
 
 <details>
 <summary>Matcher Eval Per-Class Breakdown (1574 items, seed=2026, noise=0.25)</summary>
 
 | Class | Precision | Recall | F1 | Support |
 | :--- | :---: | :---: | :---: | :---: |
-| `candidate_match` | 0.827 | 1.000 | 0.905 | 105 |
+| `candidate_match` | 1.000 | 1.000 | 1.000 | 105 |
 | `duplicate` | 1.000 | 1.000 | 1.000 | 30 |
 | `matched` | 1.000 | 1.000 | 1.000 | 1059 |
-| `matched_with_tolerance` | 1.000 | 0.732 | 0.845 | 82 |
-| `missing_in_2b` | 1.000 | 0.849 | 0.918 | 119 |
-| `missing_in_books` | 1.000 | 0.513 | 0.679 | 37 |
+| `matched_with_tolerance` | 1.000 | 1.000 | 1.000 | 82 |
+| `missing_in_2b` | 1.000 | 1.000 | 1.000 | 119 |
+| `missing_in_books` | 1.000 | 1.000 | 1.000 | 37 |
 | `period_mismatch` | 1.000 | 1.000 | 1.000 | 30 |
-| `probable_gstin_typo` | 1.000 | 0.672 | 0.804 | 67 |
+| `probable_gstin_typo` | 1.000 | 1.000 | 1.000 | 67 |
 | `tax_split_mismatch` | 1.000 | 1.000 | 1.000 | 45 |
 
 </details>
 
-> **Limitations:** All invoice matching and agent evaluations run on synthetic datasets (development seed `42`, held-out evaluation seed `2026`, `noise_level=0.25`) rather than production taxpayer filings. Combined errors (e.g., simultaneous GSTIN typo and invoice number variation, or amounts just over the Rs 5.00 tolerance) can require human confirmation in **Needs Review**, and GST-adjacent out-of-corpus queries can pass cosine retrieval before being refused during generation.
+> **Limitations:** All matching and agent evaluations run on synthetic datasets rather than production taxpayer filings, with strict dev/held-out separation: matcher logic was developed on `seed=42` and evaluated on held-out `seed=2026` (`noise_level=0.25`), while `RAG_MIN_SIMILARITY=0.50` was calibrated on `data_gen/kb_seed/rag_dev_questions.json` and evaluated on held-out `data_gen/kb_seed/rag_test_questions.json`. Combined errors (simultaneous GSTIN typo and invoice format variation, or near-tolerance differences above Rs 5.00) surface as low-confidence **Needs Review** items requiring human confirmation, and GST-adjacent out-of-corpus queries can pass cosine retrieval before being refused during generation. Live LLM agent calls are persistently cached per item in `evals/results/agent_llm_cache.json` so batches can accumulate toward the 80-item target across free-tier daily caps.
 <!-- EVAL_RESULTS_END -->
 
 ---

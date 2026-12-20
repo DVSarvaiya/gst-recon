@@ -4,6 +4,7 @@ import os
 import sys
 import time
 from collections import Counter, defaultdict
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -32,11 +33,7 @@ def _build_similar(book: dict[str, Any] | None, all_books: list[dict[str, Any]])
     gstin = book["supplier_gstin"]
     bid = book["id"]
     target_total = book["total"]
-    cands = [
-        b
-        for b in all_books
-        if b["supplier_gstin"] == gstin and b["id"] != bid
-    ]
+    cands = [b for b in all_books if b["supplier_gstin"] == gstin and b["id"] != bid]
     cands.sort(key=lambda r: abs(r["total"] - target_total))
     out = []
     for c in cands[:5]:
@@ -73,6 +70,21 @@ def _per_class_metrics(confusion: dict[str, Counter]) -> dict[str, dict[str, Any
     return metrics
 
 
+def _load_cache(cache_path: Path) -> dict[str, dict[str, Any]]:
+    if not cache_path.exists():
+        return {}
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_cache(cache_path: Path, cache: dict[str, dict[str, Any]]) -> None:
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(json.dumps(cache, indent=2), encoding="utf-8")
+
+
 def evaluate_agent(
     *,
     mode: str = "fallback",
@@ -80,16 +92,24 @@ def evaluate_agent(
     seed: int = 2026,
     noise_level: float = 0.25,
     delay_seconds: float = 0.0,
+    batch_size: int = 0,
+    cached_only: bool = False,
+    cache_path: Path = Path("evals/results/agent_llm_cache.json"),
 ) -> dict[str, Any]:
     prev_provider = os.environ.get("LLM_PROVIDER")
     if mode == "fallback":
         os.environ["LLM_PROVIDER"] = "none"
     get_settings.cache_clear()
 
-    if mode == "llm":
-        s = get_settings()
-        if s.LLM_PROVIDER.lower() == "none" or (not s.effective_llm_api_key and s.LLM_PROVIDER.lower() != "ollama"):
+    settings = get_settings()
+    if mode == "llm" and not cached_only:
+        if settings.LLM_PROVIDER.lower() == "none" or (
+            not settings.effective_llm_api_key and settings.LLM_PROVIDER.lower() != "ollama"
+        ):
             raise RuntimeError("LLM mode requested, but no LLM provider/API key is configured.")
+
+    model_id = settings.LLM_MODEL if mode == "llm" else "deterministic-investigator"
+    cache = _load_cache(cache_path) if mode == "llm" else {}
 
     try:
         ds = generate_dataset(num_invoices=600, seed=seed, noise_level=noise_level)
@@ -102,45 +122,66 @@ def evaluate_agent(
             for lbl in ds["labels"]
         }
 
+        # Group labeled discrepancies by type and round-robin sample across all classes
+        by_type: dict[str, list[Any]] = defaultdict(list)
+        for disc in res.discrepancies:
+            expected_rc = labels_by_pair.get((disc.book_id, disc.gstr2b_id))
+            if not expected_rc or expected_rc == "none":
+                continue
+            by_type[disc.type].append((disc, expected_rc))
+
+        sampled: list[tuple[Any, str]] = []
+        queues = [by_type[k] for k in sorted(by_type.keys())]
+        idx = 0
+        while len(sampled) < sample_limit:
+            added = False
+            for q in queues:
+                if idx < len(q):
+                    sampled.append(q[idx])
+                    added = True
+                    if len(sampled) >= sample_limit:
+                        break
+            if not added:
+                break
+            idx += 1
+
         correct = 0
         schema_valid = 0
         fallback_count = 0
-        total = 0
+        cache_hits = 0
+        new_calls = 0
+        evaluated = 0
         latencies_ms: list[float] = []
         total_tokens = 0
         confusion: dict[str, Counter] = defaultdict(Counter)
 
-        with SyncSessionLocal() as db:
-            # Group labeled discrepancies by type and round-robin sample so small --limit covers all classes
-            by_type: dict[str, list[Any]] = defaultdict(list)
-            for disc in res.discrepancies:
-                expected_rc = labels_by_pair.get((disc.book_id, disc.gstr2b_id))
-                if not expected_rc or expected_rc == "none":
+        db_ctx = nullcontext(None) if (mode == "llm" and cached_only) else SyncSessionLocal()
+        with db_ctx as db:
+            for pos, (disc, expected_rc) in enumerate(sampled, start=1):
+                cache_key = f"{seed}:{noise_level}:{model_id}:{disc.book_id}:{disc.gstr2b_id}"
+
+                if mode == "llm" and cache_key in cache:
+                    entry = cache[cache_key]
+                    cache_hits += 1
+                    evaluated += 1
+                    pred_rc = entry["pred_root_cause"]
+                    if entry.get("schema_valid", True):
+                        schema_valid += 1
+                    latencies_ms.append(float(entry.get("latency_ms", 0.0)))
+                    total_tokens += int(entry.get("tokens", 0))
+                    confusion[expected_rc][pred_rc] += 1
+                    if pred_rc == expected_rc:
+                        correct += 1
                     continue
-                by_type[disc.type].append((disc, expected_rc))
 
-            sampled: list[tuple[Any, str]] = []
-            queues = [by_type[k] for k in sorted(by_type.keys())]
-            idx = 0
-            while len(sampled) < sample_limit:
-                added = False
-                for q in queues:
-                    if idx < len(q):
-                        sampled.append(q[idx])
-                        added = True
-                        if len(sampled) >= sample_limit:
-                            break
-                if not added:
-                    break
-                idx += 1
+                if mode == "llm" and (cached_only or (batch_size > 0 and new_calls >= batch_size)):
+                    continue
 
-            for disc, expected_rc in sampled:
-                total += 1
                 book = books_by_id.get(disc.book_id)
                 g2b = g2b_by_id.get(disc.gstr2b_id)
                 t0 = time.perf_counter()
                 state: dict[str, Any] = {
-                    "discrepancy_id": total,
+                    "discrepancy_id": pos,
                     "tenant_id": 1,
                     "evidence": {
                         "coarse_category": _coarse_category(disc.type),
@@ -164,37 +205,57 @@ def evaluate_agent(
                 state.update(policy_node(state))
                 state.update(communicator_node(state))
                 elapsed_ms = (time.perf_counter() - t0) * 1000.0
-                latencies_ms.append(elapsed_ms)
-                if delay_seconds > 0:
-                    time.sleep(delay_seconds)
 
-                if state.get("used_fallback"):
-                    fallback_count += 1
-                total_tokens += int(state.get("tokens", 0))
-
+                used_fb = bool(state.get("used_fallback"))
                 diag = state.get("diagnosis")
                 draft_obj = state.get("email_draft_structured")
                 draft_ok = isinstance(draft_obj, dict) and bool(EmailDraft.model_validate(draft_obj))
-                if isinstance(diag, Diagnosis) and draft_ok:
+                is_schema_ok = isinstance(diag, Diagnosis) and draft_ok
+                pred_rc = diag.root_cause.value if is_schema_ok else "invalid"
+                item_tokens = int(state.get("tokens", 0))
+
+                evaluated += 1
+                new_calls += 1
+                latencies_ms.append(elapsed_ms)
+                total_tokens += item_tokens
+                if is_schema_ok:
                     schema_valid += 1
-                    pred_rc = diag.root_cause.value
-                else:
-                    pred_rc = "invalid"
+                if used_fb:
+                    fallback_count += 1
+                elif mode == "llm":
+                    cache[cache_key] = {
+                        "model": model_id,
+                        "discrepancy_type": disc.type,
+                        "expected_root_cause": expected_rc,
+                        "pred_root_cause": pred_rc,
+                        "schema_valid": is_schema_ok,
+                        "latency_ms": round(elapsed_ms, 2),
+                        "tokens": item_tokens,
+                        "diagnosis": diag.model_dump() if isinstance(diag, Diagnosis) else None,
+                    }
+                    _save_cache(cache_path, cache)
 
                 confusion[expected_rc][pred_rc] += 1
                 if pred_rc == expected_rc:
                     correct += 1
 
+                if delay_seconds > 0:
+                    time.sleep(delay_seconds)
+
         return {
             "mode": mode,
+            "model": model_id,
             "seed": seed,
             "noise_level": noise_level,
-            "total": total,
-            "accuracy": round(correct / total, 4) if total else 0.0,
-            "schema_validity": round(schema_valid / total, 4) if total else 0.0,
+            "target_total": len(sampled),
+            "total": evaluated,
+            "cache_hits": cache_hits,
+            "new_calls": new_calls,
+            "accuracy": round(correct / evaluated, 4) if evaluated else 0.0,
+            "schema_validity": round(schema_valid / evaluated, 4) if evaluated else 0.0,
             "fallback_count": fallback_count,
             "avg_latency_ms": round(sum(latencies_ms) / len(latencies_ms), 2) if latencies_ms else 0.0,
-            "avg_tokens": round(total_tokens / total, 1) if total else 0.0,
+            "avg_tokens": round(total_tokens / evaluated, 1) if evaluated else 0.0,
             "per_class": _per_class_metrics(confusion),
             "confusion": {k: dict(v) for k, v in confusion.items()},
         }
@@ -210,11 +271,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate AI agent root-cause classification & schema validity")
     parser.add_argument("--mode", choices=["fallback", "llm", "both"], default="fallback")
     parser.add_argument("--limit", type=int, default=80)
+    parser.add_argument("--batch-size", type=int, default=0, help="Max new uncached LLM calls per run (0 = all)")
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--noise-level", type=float, default=0.25)
     parser.add_argument("--min-accuracy", type=float, default=0.80)
     parser.add_argument("--min-schema-valid", type=float, default=0.99)
     parser.add_argument("--delay", type=float, default=0.0)
+    parser.add_argument(
+        "--cached-only",
+        action="store_true",
+        help="Summarize already-cached LLM results without making new API or DB calls",
+    )
+    parser.add_argument("--cache-file", type=Path, default=Path("evals/results/agent_llm_cache.json"))
     parser.add_argument("--out-dir", type=Path, default=Path("evals/results"))
     args = parser.parse_args()
 
@@ -229,11 +297,17 @@ def main() -> None:
             seed=args.seed,
             noise_level=args.noise_level,
             delay_seconds=args.delay if m == "llm" else 0.0,
+            batch_size=args.batch_size if m == "llm" else 0,
+            cached_only=args.cached_only if m == "llm" else False,
+            cache_path=args.cache_file,
         )
         out_path = args.out_dir / f"agent_eval_{m}.json"
         out_path.write_text(json.dumps(res, indent=2), encoding="utf-8")
 
-        print(f"\nAgent Evaluation [{m.upper()}] ({res['total']} items, seed={res['seed']}, noise={res['noise_level']})")
+        print(
+            f"\nAgent Evaluation [{m.upper()}] ({res['total']}/{res['target_total']} items, "
+            f"cache_hits={res['cache_hits']}, new_calls={res['new_calls']}, seed={res['seed']}, noise={res['noise_level']})"
+        )
         print(f"Root-cause accuracy: {res['accuracy']:.4f}")
         print(f"Schema validity:     {res['schema_validity']:.4f}")
         print(f"Fallback count:      {res['fallback_count']} / {res['total']}")

@@ -1,22 +1,23 @@
 {
-  "mode": "llm",
-  "in_corpus_total": 30,
-  "out_of_corpus_total": 10,
+  "mode": "fallback",
+  "split": "test",
+  "in_corpus_total": 18,
+  "out_of_corpus_total": 6,
   "retrieval": {
-    "hits": 27,
-    "hit_rate_at_4": 0.9,
-    "mrr": 0.8833,
-    "paraphrase_hits": 9,
-    "paraphrase_total": 12,
-    "paraphrase_hit_rate_at_4": 0.75,
-    "ooc_refused": 7,
-    "ooc_refusal_rate": 0.7
+    "hits": 17,
+    "hit_rate_at_4": 0.9444,
+    "mrr": 0.8796,
+    "paraphrase_hits": 8,
+    "paraphrase_total": 9,
+    "paraphrase_hit_rate_at_4": 0.8889,
+    "ooc_refused": 5,
+    "ooc_refusal_rate": 0.8333
   },
   "generation": {
-    "citation_grounded_count": 27,
-    "citation_grounding_rate": 0.9,
-    "ooc_refused_count": 10,
-    "ooc_generation_refusal_rate": 1.0,
+    "citation_grounded_count": 18,
+    "citation_grounding_rate": 1.0,
+    "ooc_refused_count": 5,
+    "ooc_generation_refusal_rate": 0.8333,
     "fallback_count": 0
   },
   "retrieval_failures": [
@@ -30,45 +31,9 @@
         "Circular 183/15/2022-GST \u2014 Rounding & Minor Value Differences",
         "Section 17(5) & Duplicate Entries"
       ]
-    },
-    {
-      "question": "What happens if a vendor mistyped the buyer registration ID in their outward filing?",
-      "paraphrase": true,
-      "expected": "Section 39 & GSTR-1 Amendment \u2014 Supplier GSTIN Typo",
-      "got": [
-        "Section 17(5) & Duplicate Entries"
-      ]
-    },
-    {
-      "question": "Did our warehouse receive the physical items before we enter an unrecorded bill?",
-      "paraphrase": true,
-      "expected": "SOP-5: Unbooked Invoices in GSTR-2B",
-      "got": []
     }
   ],
   "ooc_retrieval_failures": [
-    {
-      "question": "What is the GST tax rate on electric passenger vehicles in India?",
-      "got": [
-        [
-          "Circular 183/15/2022-GST \u2014 Rounding & Minor Value Differences",
-          0.5308
-        ]
-      ]
-    },
-    {
-      "question": "How do I calculate TDS deduction under Section 194J of the Income Tax Act?",
-      "got": [
-        [
-          "Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
-          0.5337
-        ],
-        [
-          "Section 34 & Rule 46 \u2014 Invoice Numbering and Format Differences",
-          0.5305
-        ]
-      ]
-    },
     {
       "question": "Can composition scheme dealers issue e-invoices under QRMP?",
       "got": [
@@ -83,6 +48,10 @@
         [
           "Section 17(5) & Duplicate Entries",
           0.5285
+        ],
+        [
+          "Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+          0.5059
         ]
       ]
     }
