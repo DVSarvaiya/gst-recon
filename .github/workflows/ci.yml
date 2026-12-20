@@ -28,7 +28,7 @@ jobs:
 
       - name: Lint with Ruff
         run: |
-          ruff check apps/api data_gen evals
+          ruff check --config apps/api/pyproject.toml apps/api data_gen evals
 
       - name: Run unit tests
         env:

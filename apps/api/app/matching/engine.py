@@ -1,6 +1,5 @@
 from collections import Counter
 from dataclasses import dataclass
-from decimal import Decimal
 from typing import Any
 
 from app.matching.scoring import compute_itc_at_risk

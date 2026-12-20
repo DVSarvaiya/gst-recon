@@ -1,6 +1,6 @@
-from dataclasses import dataclass
 import math
 import re
+from dataclasses import dataclass
 from typing import Iterable, Optional
 
 from app.ai.rag.ingest import ChunkPayload, deterministic_local_embedding

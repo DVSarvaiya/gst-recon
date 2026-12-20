@@ -1,6 +1,6 @@
 import argparse
-from collections import Counter, defaultdict
 import sys
+from collections import Counter, defaultdict
 
 from app.matching.engine import reconcile_invoices
 from app.matching.stages import MatchConfig

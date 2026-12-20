@@ -1,11 +1,11 @@
 import argparse
 import csv
+import json
+import random
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 from decimal import Decimal
-import json
 from pathlib import Path
-import random
 from typing import Any
 
 from app.ingestion.gstin import compute_gstin_checksum
@@ -151,7 +151,7 @@ def generate_dataset(
             sgst = Decimal("0.00")
         else:
             igst = Decimal("0.00")
-            half = (tax_total / Decimal("2")).quantize(Decimal("0.01"))
+            half = (tax_total / Decimal(2)).quantize(Decimal("0.01"))
             cgst = half
             sgst = (tax_total - half).quantize(Decimal("0.01"))
         cess = Decimal("0.00")
@@ -253,7 +253,7 @@ def generate_dataset(
         elif tag == "tax_split":
             # Flip IGST vs CGST+SGST in books while keeping total equal
             if igst > 0:
-                half = (igst / Decimal("2")).quantize(Decimal("0.01"))
+                half = (igst / Decimal(2)).quantize(Decimal("0.01"))
                 b_row["igst"] = Decimal("0.00")
                 b_row["cgst"] = half
                 b_row["sgst"] = (igst - half).quantize(Decimal("0.01"))

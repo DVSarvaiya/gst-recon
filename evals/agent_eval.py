@@ -1,7 +1,7 @@
 import argparse
-from collections import Counter, defaultdict
 import sys
 import time
+from collections import Counter, defaultdict
 
 from app.ai.agents.communicator import communicator_node
 from app.ai.agents.investigator import investigator_node
@@ -18,7 +18,7 @@ def evaluate_agent(sample_limit: int = 80) -> dict:
 
     books_by_id = {b["id"]: b for b in ds["book_rows"]}
     g2b_by_id = {g["id"]: g for g in ds["gstr2b_rows"]}
-    labels_by_pair = {(l["book_id"], l["gstr2b_id"]): l["expected_root_cause"] for l in ds["labels"]}
+    labels_by_pair = {(lbl["book_id"], lbl["gstr2b_id"]): lbl["expected_root_cause"] for lbl in ds["labels"]}
 
     correct = 0
     schema_valid = 0

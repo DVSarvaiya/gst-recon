@@ -1,7 +1,7 @@
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from app.ai.rag.ingest import chunk_markdown_by_heading
 from app.ai.rag.retriever import hybrid_search_chunks

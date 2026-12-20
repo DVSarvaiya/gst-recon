@@ -1,6 +1,6 @@
-from datetime import date, datetime
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import re
+from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 PAN_REGEX = re.compile(r"\b([A-Z]{5}[0-9]{4}[A-Z])\b")

@@ -90,7 +90,6 @@ def run_matching_stages(
     discrepancies: list[DiscrepancyRecord] = []
 
     books_by_id = {r["id"]: r for r in book_rows}
-    g2b_by_id = {r["id"]: r for r in gstr2b_rows}
 
     # Index 2B rows by (gstin, inv_no_norm) for fast O(1) lookup in exact/tolerance/tax-split
     g2b_by_key: dict[tuple[str, str], list[dict]] = {}

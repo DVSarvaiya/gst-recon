@@ -1,7 +1,7 @@
-from dataclasses import dataclass
-from decimal import Decimal
 import io
 import json
+from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 import pandas as pd

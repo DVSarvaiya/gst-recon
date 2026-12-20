@@ -1,7 +1,7 @@
-from dataclasses import dataclass
 import hashlib
 import math
 import re
+from dataclasses import dataclass
 from typing import Optional
 
 
