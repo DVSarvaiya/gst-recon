@@ -28,6 +28,12 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   }
 
   const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  if (res.status === 401 && path !== "/auth/login") {
+    clearStoredSession();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("gst-auth-expired"));
+    }
+  }
   if (!res.ok) {
     const errText = await res.text();
     let message = errText || `HTTP ${res.status}`;

@@ -1,0 +1,87 @@
+{
+  "mode": "llm",
+  "seed": 2026,
+  "noise_level": 0.25,
+  "total": 8,
+  "accuracy": 1.0,
+  "schema_validity": 1.0,
+  "fallback_count": 0,
+  "avg_latency_ms": 1674.15,
+  "avg_tokens": 1518.2,
+  "per_class": {
+    "duplicate": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 1
+    },
+    "gstin_typo": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 1
+    },
+    "invoice_format": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 1
+    },
+    "period_mismatch": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 1
+    },
+    "rounding": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 1
+    },
+    "supplier_not_filed": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 1
+    },
+    "tax_split": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 1
+    },
+    "unknown": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 1
+    }
+  },
+  "confusion": {
+    "duplicate": {
+      "duplicate": 1
+    },
+    "invoice_format": {
+      "invoice_format": 1
+    },
+    "supplier_not_filed": {
+      "supplier_not_filed": 1
+    },
+    "unknown": {
+      "unknown": 1
+    },
+    "period_mismatch": {
+      "period_mismatch": 1
+    },
+    "gstin_typo": {
+      "gstin_typo": 1
+    },
+    "rounding": {
+      "rounding": 1
+    },
+    "tax_split": {
+      "tax_split": 1
+    }
+  }
+}

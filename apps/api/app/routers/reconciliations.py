@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Optional
 
 import openpyxl
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from reportlab.lib.pagesizes import A4
@@ -18,137 +18,31 @@ from app.db.models import (
     Decision,
     Discrepancy,
     Gstr2bInvoice,
-    Match,
+    MappingTemplate,
     Reconciliation,
-    Tenant,
+    Upload,
 )
-from app.db.session import AsyncSessionLocal, get_db
-from app.matching.engine import reconcile_invoices
-from app.matching.stages import MatchConfig
+from app.db.session import get_db
+from app.worker import get_recon_queue, run_recon_job
 
 router = APIRouter(prefix="/reconciliations", tags=["reconciliations"])
 
 
 class StartReconRequest(BaseModel):
     period: str
+    template_id: Optional[int] = None
 
 
-async def _run_recon_job(recon_id: int, tenant_id: int, period: str) -> None:
-    async with AsyncSessionLocal() as db:
-        t_res = await db.execute(select(Tenant).where(Tenant.id == tenant_id))
-        tenant = t_res.scalar_one()
+class CarryForwardRequest(BaseModel):
+    target_period: Optional[str] = None
 
-        r_res = await db.execute(
-            select(Reconciliation).where(
-                Reconciliation.id == recon_id, Reconciliation.tenant_id == tenant_id
-            )
-        )
-        recon = r_res.scalar_one_or_none()
-        if recon is None:
-            return
-        recon.status = "running"
-        await db.commit()
 
-        b_res = await db.execute(
-            select(BookInvoice).where(
-                BookInvoice.tenant_id == tenant_id, BookInvoice.period == period
-            )
-        )
-        books = b_res.scalars().all()
-
-        g_res = await db.execute(
-            select(Gstr2bInvoice).where(
-                Gstr2bInvoice.tenant_id == tenant_id, Gstr2bInvoice.period == period
-            )
-        )
-        g2bs = g_res.scalars().all()
-
-        book_dicts = [
-            {
-                "id": b.id,
-                "supplier_gstin": b.supplier_gstin,
-                "supplier_name": b.supplier_name,
-                "inv_no_raw": b.inv_no_raw,
-                "inv_no_norm": b.inv_no_norm,
-                "inv_date": b.inv_date,
-                "taxable": b.taxable,
-                "igst": b.igst,
-                "cgst": b.cgst,
-                "sgst": b.sgst,
-                "cess": b.cess,
-                "total": b.total,
-            }
-            for b in books
-        ]
-        g2b_dicts = [
-            {
-                "id": g.id,
-                "supplier_gstin": g.supplier_gstin,
-                "supplier_name": g.supplier_name,
-                "inv_no_raw": g.inv_no_raw,
-                "inv_no_norm": g.inv_no_norm,
-                "inv_date": g.inv_date,
-                "taxable": g.taxable,
-                "igst": g.igst,
-                "cgst": g.cgst,
-                "sgst": g.sgst,
-                "cess": g.cess,
-                "total": g.total,
-                "itc_available": g.itc_available,
-            }
-            for g in g2bs
-        ]
-
-        cfg = MatchConfig(
-            tolerance_amount=tenant.tolerance_amount,
-            date_window_days=tenant.date_window_days,
-            confidence_threshold=tenant.confidence_threshold,
-        )
-        result = reconcile_invoices(book_dicts, g2b_dicts, cfg)
-
-        match_models = []
-        for m in result.matches:
-            mm = Match(
-                tenant_id=tenant_id,
-                reconciliation_id=recon_id,
-                period=period,
-                book_id=m.book_id,
-                gstr2b_id=m.gstr2b_id,
-                stage=m.stage,
-                confidence=m.confidence,
-                status=m.status,
-            )
-            db.add(mm)
-            match_models.append(mm)
-        await db.flush()
-
-        for d in result.discrepancies:
-            db.add(
-                Discrepancy(
-                    tenant_id=tenant_id,
-                    reconciliation_id=recon_id,
-                    period=period,
-                    type=d.type,
-                    book_id=d.book_id,
-                    gstr2b_id=d.gstr2b_id,
-                    match_id=match_models[d.match_index].id if d.match_index is not None else None,
-                    amount_at_risk=d.amount_at_risk,
-                    confidence=d.confidence,
-                    state=d.state,
-                    details=d.details,
-                )
-            )
-
-        recon.status = "done"
-        recon.total_books = result.summary["total_books"]
-        recon.total_2b = result.summary["total_2b"]
-        recon.matched_count = (
-            result.summary["matched_exact"] + result.summary["matched_tolerance"]
-        )
-        recon.discrepancy_count = result.summary["discrepancy_count"]
-        recon.itc_at_risk = Decimal(result.summary["itc_at_risk"])
-        recon.summary_json = result.summary
-        await db.commit()
+def _next_period(period: str) -> str:
+    year_str, month_str = period.split("-")
+    year, month = int(year_str), int(month_str)
+    if month == 12:
+        return f"{year + 1:04d}-01"
+    return f"{year:04d}-{month + 1:02d}"
 
 
 @router.get("")
@@ -172,6 +66,7 @@ async def list_reconciliations(
             "matched_count": r.matched_count,
             "discrepancy_count": r.discrepancy_count,
             "itc_at_risk": str(r.itc_at_risk),
+            "summary": r.summary_json,
             "created_at": r.created_at.isoformat(),
         }
         for r in items
@@ -181,20 +76,51 @@ async def list_reconciliations(
 @router.post("", status_code=202)
 async def start_reconciliation(
     payload: StartReconRequest,
-    background_tasks: BackgroundTasks,
     ctx: TenantContext = Depends(get_tenant_context),
     _=Depends(require_roles([UserRole.ADMIN, UserRole.ACCOUNTANT])),
     db: AsyncSession = Depends(get_db),
 ):
+    resolved_template_id = payload.template_id
+    if resolved_template_id is not None:
+        tmpl = (
+            await db.execute(
+                select(MappingTemplate).where(
+                    MappingTemplate.id == resolved_template_id,
+                    MappingTemplate.tenant_id == ctx.tenant_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if tmpl is None:
+            raise HTTPException(status_code=404, detail="Mapping template not found")
+    else:
+        last_upload = (
+            await db.execute(
+                select(Upload)
+                .where(
+                    Upload.tenant_id == ctx.tenant_id,
+                    Upload.period == payload.period,
+                    Upload.type == "books",
+                    Upload.template_id.is_not(None),
+                )
+                .order_by(Upload.id.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if last_upload is not None:
+            resolved_template_id = last_upload.template_id
+
     recon = Reconciliation(
         tenant_id=ctx.tenant_id,
         period=payload.period,
         status="queued",
+        template_id=resolved_template_id,
     )
     db.add(recon)
     await db.commit()
     await db.refresh(recon)
-    background_tasks.add_task(_run_recon_job, recon.id, ctx.tenant_id, payload.period)
+
+    queue = get_recon_queue()
+    queue.enqueue(run_recon_job, recon.id, job_timeout=600)
     return {"id": recon.id, "period": recon.period, "status": recon.status}
 
 
@@ -233,7 +159,8 @@ async def get_reconciliation_summary(
         name = (b.supplier_name if b else None) or (g.supplier_name if g else "Unknown")
         gstin = (b.supplier_gstin if b else None) or (g.supplier_gstin if g else "")
         entry = by_supplier.setdefault(
-            gstin or name, {"supplier_name": name, "gstin": gstin, "amount_at_risk": Decimal("0.00"), "count": 0}
+            gstin or name,
+            {"supplier_name": name, "gstin": gstin, "amount_at_risk": Decimal("0.00"), "count": 0},
         )
         entry["amount_at_risk"] += d.amount_at_risk
         entry["count"] += 1
@@ -246,6 +173,7 @@ async def get_reconciliation_summary(
         "id": recon.id,
         "period": recon.period,
         "status": recon.status,
+        "error": recon.summary_json.get("error") if isinstance(recon.summary_json, dict) else None,
         "total_books": recon.total_books,
         "total_2b": recon.total_2b,
         "matched_count": recon.matched_count,
@@ -257,6 +185,128 @@ async def get_reconciliation_summary(
         "top_suppliers_at_risk": [
             {**s, "amount_at_risk": str(s["amount_at_risk"])} for s in top_suppliers
         ],
+    }
+
+
+@router.post("/{recon_id}/carry-forward")
+async def carry_forward_unresolved(
+    recon_id: int,
+    payload: CarryForwardRequest,
+    ctx: TenantContext = Depends(get_tenant_context),
+    _=Depends(require_roles([UserRole.ADMIN, UserRole.ACCOUNTANT])),
+    db: AsyncSession = Depends(get_db),
+):
+    """Carry unresolved discrepancies from this reconciliation into the next tax period."""
+    source_recon = (
+        await db.execute(
+            select(Reconciliation).where(
+                Reconciliation.id == recon_id, Reconciliation.tenant_id == ctx.tenant_id
+            )
+        )
+    ).scalar_one_or_none()
+    if source_recon is None:
+        raise HTTPException(status_code=404, detail="Reconciliation not found")
+
+    target_period = payload.target_period or _next_period(source_recon.period)
+    if target_period == source_recon.period:
+        raise HTTPException(status_code=400, detail="Target period must differ from source period")
+
+    unresolved = (
+        await db.execute(
+            select(Discrepancy).where(
+                Discrepancy.reconciliation_id == source_recon.id,
+                Discrepancy.tenant_id == ctx.tenant_id,
+                Discrepancy.state != "resolved",
+            )
+        )
+    ).scalars().all()
+
+    target_recon = (
+        await db.execute(
+            select(Reconciliation)
+            .where(
+                Reconciliation.tenant_id == ctx.tenant_id,
+                Reconciliation.period == target_period,
+            )
+            .order_by(Reconciliation.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+    if target_recon is None:
+        target_recon = Reconciliation(
+            tenant_id=ctx.tenant_id,
+            period=target_period,
+            status="done",
+            total_books=0,
+            total_2b=0,
+            matched_count=0,
+            discrepancy_count=0,
+            itc_at_risk=Decimal("0.00"),
+            summary_json={"carried_forward": 0, "by_type": {}},
+        )
+        db.add(target_recon)
+        await db.flush()
+
+    existing_carried = set(
+        (
+            await db.execute(
+                select(Discrepancy.carried_from_id).where(
+                    Discrepancy.reconciliation_id == target_recon.id,
+                    Discrepancy.tenant_id == ctx.tenant_id,
+                    Discrepancy.carried_from_id.is_not(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    carried_count = 0
+    added_risk = Decimal("0.00")
+    by_type = dict((target_recon.summary_json or {}).get("by_type") or {})
+
+    for disc in unresolved:
+        if disc.id in existing_carried:
+            continue
+        new_disc = Discrepancy(
+            tenant_id=ctx.tenant_id,
+            reconciliation_id=target_recon.id,
+            period=target_period,
+            type=disc.type,
+            book_id=disc.book_id,
+            gstr2b_id=disc.gstr2b_id,
+            match_id=None,
+            amount_at_risk=disc.amount_at_risk,
+            confidence=disc.confidence,
+            state=disc.state,
+            carried_from_id=disc.id,
+            details={
+                **(disc.details or {}),
+                "carried_from_period": source_recon.period,
+            },
+        )
+        db.add(new_disc)
+        carried_count += 1
+        added_risk += disc.amount_at_risk
+        by_type[disc.type] = int(by_type.get(disc.type, 0)) + 1
+
+    target_recon.discrepancy_count += carried_count
+    target_recon.itc_at_risk = (target_recon.itc_at_risk + added_risk).quantize(Decimal("0.01"))
+    target_recon.summary_json = {
+        **(target_recon.summary_json or {}),
+        "carried_forward": int((target_recon.summary_json or {}).get("carried_forward", 0)) + carried_count,
+        "by_type": by_type,
+        "discrepancy_count": target_recon.discrepancy_count,
+        "itc_at_risk": str(target_recon.itc_at_risk),
+    }
+
+    await db.commit()
+    return {
+        "source_reconciliation_id": source_recon.id,
+        "target_reconciliation_id": target_recon.id,
+        "target_period": target_period,
+        "carried_count": carried_count,
     }
 
 
@@ -320,12 +370,14 @@ async def get_reconciliation_items(
                 "confidence": d.confidence,
                 "amount_at_risk": str(d.amount_at_risk),
                 "match_id": d.match_id,
+                "carried_from_id": d.carried_from_id,
                 "supplier_name": (b.supplier_name if b else None) or (g.supplier_name if g else "Unknown"),
                 "supplier_gstin": (b.supplier_gstin if b else None) or (g.supplier_gstin if g else ""),
                 "book_inv_no": b.inv_no_raw if b else None,
                 "gstr2b_inv_no": g.inv_no_raw if g else None,
                 "book_total": str(b.total) if b else None,
                 "gstr2b_total": str(g.total) if g else None,
+                "ims_action": (g.ims_action if g else None) or (b.ims_action if b else "pending"),
                 "details": d.details,
             }
         )
@@ -383,9 +435,11 @@ async def export_reconciliation(
                 "2B Total",
                 "ITC At Risk",
                 "Confidence",
+                "IMS Action",
             ]
         )
         for d, b, g in rows:
+            ims = (g.ims_action if g else None) or (b.ims_action if b else "pending")
             ws.append(
                 [
                     d.id,
@@ -399,6 +453,7 @@ async def export_reconciliation(
                     float(g.total) if g else 0.0,
                     float(d.amount_at_risk),
                     d.confidence,
+                    ims,
                 ]
             )
 

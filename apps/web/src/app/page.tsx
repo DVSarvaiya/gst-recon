@@ -21,9 +21,21 @@ const PIE_COLORS = ["#0f766e", "#14b8a6", "#f59e0b", "#ef4444", "#8b5cf6", "#647
 
 export default function DashboardPage() {
   const { user, ready } = useAuth();
+  const isViewer = user?.role === "viewer";
   const [summary, setSummary] = useState<ReconciliationSummary | null>(null);
   const [error, setError] = useState("");
+  const [carryMsg, setCarryMsg] = useState("");
   const [loading, setLoading] = useState(true);
+
+  const loadLatest = async () => {
+    const list = await apiFetch<Array<{ id: number }>>("/reconciliations");
+    if (list.length === 0) {
+      setSummary(null);
+      return;
+    }
+    const latest = await apiFetch<ReconciliationSummary>(`/reconciliations/${list[0].id}/summary`);
+    setSummary(latest);
+  };
 
   useEffect(() => {
     if (!ready) return;
@@ -34,13 +46,7 @@ export default function DashboardPage() {
 
     const load = async () => {
       try {
-        const list = await apiFetch<Array<{ id: number }>>("/reconciliations");
-        if (list.length === 0) {
-          setSummary(null);
-          return;
-        }
-        const latest = await apiFetch<ReconciliationSummary>(`/reconciliations/${list[0].id}/summary`);
-        setSummary(latest);
+        await loadLatest();
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load dashboard");
       } finally {
@@ -49,6 +55,33 @@ export default function DashboardPage() {
     };
     void load();
   }, [user, ready]);
+
+  useEffect(() => {
+    if (!summary || (summary.status !== "queued" && summary.status !== "running")) return;
+    const timer = setInterval(() => {
+      void apiFetch<ReconciliationSummary>(`/reconciliations/${summary.id}/summary`)
+        .then(setSummary)
+        .catch(() => {});
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [summary]);
+
+  const handleCarryForward = async () => {
+    if (!summary) return;
+    setCarryMsg("");
+    try {
+      const res = await apiFetch<{ carried_count: number; target_period: string }>(
+        `/reconciliations/${summary.id}/carry-forward`,
+        { method: "POST", body: JSON.stringify({}) }
+      );
+      setCarryMsg(
+        `Carried forward ${res.carried_count} unresolved item(s) to period ${res.target_period}.`
+      );
+      await loadLatest();
+    } catch (err) {
+      setCarryMsg(err instanceof Error ? err.message : "Carry-forward failed");
+    }
+  };
 
   if (!ready || loading) {
     return (
@@ -145,6 +178,15 @@ export default function DashboardPage() {
           >
             Work Review Queue ({summary.pending_approvals})
           </Link>
+          <button
+            type="button"
+            disabled={isViewer || summary.pending_approvals === 0}
+            onClick={() => void handleCarryForward()}
+            className="rounded-md border px-4 py-2.5 text-sm sm:text-base font-medium hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+            style={{ borderColor: "var(--border-color)" }}
+          >
+            Carry Forward Unresolved
+          </button>
           <Link
             href="/reports"
             className="rounded-md border px-4 py-2.5 text-sm sm:text-base font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -154,6 +196,35 @@ export default function DashboardPage() {
           </Link>
         </div>
       </div>
+
+      {(summary.status === "queued" || summary.status === "running") && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-lg border border-teal-300 bg-teal-50 px-4 py-3 text-sm font-medium text-teal-900 dark:border-teal-700 dark:bg-teal-950/40 dark:text-teal-200"
+        >
+          Reconciliation job is currently <strong>{summary.status}</strong> in background worker...
+        </div>
+      )}
+
+      {summary.status === "failed" && (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-400 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-900 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-200"
+        >
+          Reconciliation job failed: {summary.error || "Check worker logs for details."}
+        </div>
+      )}
+
+      {carryMsg && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-lg border border-teal-300 bg-teal-50 px-4 py-3 text-sm font-medium text-teal-900 dark:border-teal-700 dark:bg-teal-950/40 dark:text-teal-200"
+        >
+          {carryMsg}
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <KpiCard label="Book Invoices" value={String(summary.total_books)} sub={`${summary.total_2b} in GSTR-2B`} />

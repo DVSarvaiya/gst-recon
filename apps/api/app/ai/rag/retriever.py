@@ -1,9 +1,13 @@
-import math
 import re
 from dataclasses import dataclass
-from typing import Iterable, Optional
+from typing import Any, Optional, Sequence
 
-from app.ai.rag.ingest import ChunkPayload, deterministic_local_embedding
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
+
+from app.ai.rag.ingest import embed_query
+from app.db.models import KbChunk
 
 STOPWORDS = {
     "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does", "for",
@@ -31,72 +35,129 @@ def _tokenize(text: str) -> set[str]:
     }
 
 
-def _cosine(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
-    na = math.sqrt(sum(x * x for x in a)) or 1.0
-    nb = math.sqrt(sum(y * y for y in b)) or 1.0
-    return dot / (na * nb)
+def vector_candidates(
+    session: Session,
+    tenant_id: Optional[int],
+    query_vec: list[float],
+    scope: str,
+    limit: int = 20,
+) -> Sequence[Any]:
+    """Fetch top-N pgvector cosine-distance candidates scoped strictly to rules or one tenant."""
+    stmt = select(
+        KbChunk,
+        KbChunk.embedding.cosine_distance(query_vec).label("dist"),
+    ).where(KbChunk.embedding.is_not(None))
+    if scope == "rules":
+        stmt = stmt.where(KbChunk.tenant_id.is_(None))
+    else:
+        if tenant_id is None:
+            return []
+        stmt = stmt.where(KbChunk.tenant_id == tenant_id)
+    return session.execute(stmt.order_by("dist").limit(limit)).all()
 
 
-def hybrid_search_chunks(
+async def avector_candidates(
+    session: AsyncSession,
+    tenant_id: Optional[int],
+    query_vec: list[float],
+    scope: str,
+    limit: int = 20,
+) -> Sequence[Any]:
+    """Async variant of vector_candidates for FastAPI endpoints."""
+    stmt = select(
+        KbChunk,
+        KbChunk.embedding.cosine_distance(query_vec).label("dist"),
+    ).where(KbChunk.embedding.is_not(None))
+    if scope == "rules":
+        stmt = stmt.where(KbChunk.tenant_id.is_(None))
+    else:
+        if tenant_id is None:
+            return []
+        stmt = stmt.where(KbChunk.tenant_id == tenant_id)
+    res = await session.execute(stmt.order_by("dist").limit(limit))
+    return res.all()
+
+
+def _rerank_candidates(
     query: str,
-    chunks: Iterable[ChunkPayload],
+    candidates: Sequence[Any],
     *,
-    tenant_id: Optional[int] = None,
     top_k: int = 4,
     min_score: Optional[float] = None,
 ) -> list[RetrievedChunk]:
-    """
-    Hybrid keyword + vector retrieval filtered by tenant (null = shared public rules).
-    Preserves exact section/number matches (e.g. 16(2)(aa), 36(4), SOP-1) via keyword boost.
-    """
+    """Apply keyword overlap and exact GST section/rule boosts to pgvector candidates."""
     if min_score is None:
-        try:
-            from app.core.config import get_settings
+        from app.core.config import get_settings
 
-            threshold = get_settings().RAG_MIN_SIMILARITY
-        except ImportError:
-            threshold = 0.25
+        threshold = get_settings().RAG_MIN_SIMILARITY
     else:
         threshold = min_score
 
     q_tokens = _tokenize(query)
     q_lower = query.lower()
-    q_vec = deterministic_local_embedding(query)
-
-    # Extract section/rule numbers like 16(2)(aa), 36(4), 183/15/2022, sop-1
-    special_refs = re.findall(r"(?:section\s+\d+[a-z0-9()]*|rule\s+\d+[a-z0-9()]*|sop-\d+|\d+\(\d+\))", q_lower)
+    special_refs = re.findall(
+        r"(?:section\s+\d+[a-z0-9()]*|rule\s+\d+[a-z0-9()]*|sop-\d+|\d+\(\d+\))",
+        q_lower,
+    )
 
     scored: list[RetrievedChunk] = []
-    for ch in chunks:
-        if ch.tenant_id is not None and ch.tenant_id != tenant_id:
-            continue
-
-        c_tokens = _tokenize(ch.text + " " + ch.section)
+    for chunk, dist in candidates:
+        vec_sim = max(0.0, min(1.0, 1.0 - float(dist)))
+        c_tokens = _tokenize(chunk.text + " " + chunk.section)
         overlap = len(q_tokens & c_tokens)
         keyword_score = overlap / max(len(q_tokens), 1)
 
-        # Exact section/reference boost
         ref_boost = 0.0
-        haystack = (ch.section + " " + ch.text).lower()
+        haystack = (chunk.section + " " + chunk.text).lower()
         for ref in special_refs:
             if ref in haystack:
-                ref_boost += 0.35
+                ref_boost += 0.25
+        ref_boost = min(0.35, ref_boost)
 
-        vec_score = _cosine(q_vec, deterministic_local_embedding(ch.text))
-        combined = min(1.0, 0.55 * keyword_score + 0.35 * vec_score + ref_boost)
-
+        combined = min(1.0, 0.75 * vec_sim + 0.15 * keyword_score + ref_boost)
         if combined >= threshold:
             scored.append(
                 RetrievedChunk(
-                    source=ch.source,
-                    section=ch.section,
-                    text=ch.text,
+                    source=chunk.source,
+                    section=chunk.section,
+                    text=chunk.text,
                     score=round(combined, 4),
-                    url=ch.url,
-                    tenant_id=ch.tenant_id,
+                    url=chunk.url,
+                    tenant_id=chunk.tenant_id,
                 )
             )
 
     scored.sort(key=lambda r: r.score, reverse=True)
     return scored[:top_k]
+
+
+def hybrid_search_db(
+    session: Session,
+    query: str,
+    *,
+    tenant_id: Optional[int] = None,
+    scope: str = "rules",
+    top_k: int = 4,
+    min_score: Optional[float] = None,
+    limit: int = 20,
+) -> list[RetrievedChunk]:
+    """Query pgvector for top-20 candidates, rerank with lexical + section boost, return top-4."""
+    query_vec = embed_query(query)
+    candidates = vector_candidates(session, tenant_id, query_vec, scope, limit=limit)
+    return _rerank_candidates(query, candidates, top_k=top_k, min_score=min_score)
+
+
+async def ahybrid_search_db(
+    session: AsyncSession,
+    query: str,
+    *,
+    tenant_id: Optional[int] = None,
+    scope: str = "rules",
+    top_k: int = 4,
+    min_score: Optional[float] = None,
+    limit: int = 20,
+) -> list[RetrievedChunk]:
+    """Async pgvector + hybrid reranking search."""
+    query_vec = embed_query(query)
+    candidates = await avector_candidates(session, tenant_id, query_vec, scope, limit=limit)
+    return _rerank_candidates(query, candidates, top_k=top_k, min_score=min_score)

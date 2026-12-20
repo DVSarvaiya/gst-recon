@@ -4,10 +4,13 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
+from app.ai.checkpointer import close_postgres_checkpointer, init_postgres_checkpointer
+from app.ai.graph import init_discrepancy_graph, reset_discrepancy_graph
+from app.ai.rag.ingest import ensure_kb_chunks_embedded, get_embedding_model
 from app.core.config import get_settings
 from app.db.base import Base
 from app.db.seed import seed_demo_workspace
-from app.db.session import AsyncSessionLocal, async_engine
+from app.db.session import AsyncSessionLocal, SyncSessionLocal, async_engine
 from app.routers import (
     assistant,
     auth,
@@ -24,6 +27,8 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    settings.validate_production_security()
+
     if settings.ENVIRONMENT in {"development", "local"}:
         async with async_engine.begin() as conn:
             await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
@@ -36,7 +41,18 @@ async def lifespan(app: FastAPI):
         if settings.SEED_DEMO_WORKSPACE:
             async with AsyncSessionLocal() as db:
                 await seed_demo_workspace(db)
+
+    if settings.ENVIRONMENT.lower() != "test":
+        get_embedding_model()
+        with SyncSessionLocal() as sync_db:
+            ensure_kb_chunks_embedded(sync_db)
+        saver = init_postgres_checkpointer(settings.SYNC_DATABASE_URL)
+        init_discrepancy_graph(checkpointer=saver)
+
     yield
+
+    reset_discrepancy_graph()
+    close_postgres_checkpointer()
 
 
 app = FastAPI(

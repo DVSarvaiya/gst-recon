@@ -82,6 +82,9 @@ class Upload(Base):
     period: Mapped[str] = mapped_column(String(16), index=True, nullable=False)  # e.g. 2026-10
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="queued")
+    template_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("mapping_templates.id", ondelete="SET NULL"), nullable=True
+    )
     row_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     error_report: Mapped[list[Any]] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -102,6 +105,9 @@ class Reconciliation(Base):
     discrepancy_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     itc_at_risk: Mapped[Decimal] = mapped_column(
         Numeric(14, 2), nullable=False, default=Decimal("0.00")
+    )
+    template_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("mapping_templates.id", ondelete="SET NULL"), nullable=True
     )
     summary_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -133,6 +139,7 @@ class BookInvoice(Base):
     cess: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=Decimal("0.00"))
     total: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     gstin_valid: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    ims_action: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -163,6 +170,7 @@ class Gstr2bInvoice(Base):
     total: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     itc_available: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     gstin_valid: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    ims_action: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -219,6 +227,9 @@ class Discrepancy(Base):
     )  # open | awaiting_vendor | resolved | needs_review
     details: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     thread_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    carried_from_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("discrepancies.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     book_invoice: Mapped[Optional[BookInvoice]] = relationship(foreign_keys=[book_id])
@@ -241,6 +252,7 @@ class AgentRun(Base):
     tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     latency_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     model: Mapped[str] = mapped_column(String(64), nullable=False, default="deterministic-fallback")
+    used_fallback: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -308,7 +320,7 @@ class KbChunk(Base):
     section: Mapped[str] = mapped_column(String(255), nullable=False)
     url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     text: Mapped[str] = mapped_column(Text, nullable=False)
-    embedding: Mapped[Optional[list[float]]] = mapped_column(Vector(1536), nullable=True)
+    embedding: Mapped[Optional[list[float]]] = mapped_column(Vector(384), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

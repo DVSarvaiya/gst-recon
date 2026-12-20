@@ -1,18 +1,27 @@
 from decimal import Decimal
 from typing import Any
 
-from app.ai.schemas import DiscrepancyGraphState, RootCause
+from app.ai.schemas import DiscrepancyGraphState, EmailDraft, RootCause
 from app.ai.tools.read_tools import get_email_template, get_vendor_contact
 
 
+def _split_subject_body(raw_text: str, default_subject: str) -> EmailDraft:
+    lines = raw_text.strip().splitlines()
+    if lines and lines[0].lower().startswith("subject:"):
+        subject = lines[0].split(":", 1)[1].strip() or default_subject
+        body = "\n".join(lines[1:]).strip() or raw_text.strip()
+        return EmailDraft(subject=subject[:200], body=body)
+    return EmailDraft(subject=default_subject[:200], body=raw_text.strip() or default_subject)
+
+
 def communicator_node(state: DiscrepancyGraphState) -> dict[str, Any]:
-    """Communicator agent: drafts editable vendor email or internal note. Never auto-sends."""
+    """Communicator agent: drafts Pydantic-validated EmailDraft (subject + body). Never auto-sends."""
     diagnosis = state.get("diagnosis")
     evidence = state.get("evidence") or {}
     tool_calls = list(state.get("tool_calls") or [])
 
     if diagnosis is None:
-        return {"email_draft": "", "step_count": int(state.get("step_count", 0)) + 1}
+        return {"email_draft": "", "email_draft_structured": None, "step_count": int(state.get("step_count", 0)) + 1}
 
     book = evidence.get("book_invoice") or {}
     g2b = evidence.get("gstr2b_invoice") or {}
@@ -26,17 +35,21 @@ def communicator_node(state: DiscrepancyGraphState) -> dict[str, Any]:
     )
 
     if diagnosis.root_cause in {RootCause.ROUNDING, RootCause.DUPLICATE, RootCause.INVOICE_FORMAT}:
-        draft = (
-            f"[Internal Accountant Note — No Supplier Email Needed]\n"
-            f"Invoice {inv_no} ({inv_date}): {diagnosis.explanation}\n"
-            f"Action: {diagnosis.recommended_action}"
+        validated = EmailDraft(
+            subject=f"Internal Accountant Note — Invoice {inv_no}",
+            body=(
+                f"[Internal Accountant Note — No Supplier Email Needed]\n"
+                f"Invoice {inv_no} ({inv_date}): {diagnosis.explanation}\n"
+                f"Action: {diagnosis.recommended_action}"
+            ),
         )
+        draft_text = f"Subject: {validated.subject}\n\n{validated.body}"
     else:
         contact = get_vendor_contact(evidence)
         tool_calls.append({"tool": "get_vendor_contact", "email": contact["email"]})
         template = get_email_template(diagnosis.root_cause.value)
         tool_calls.append({"tool": "get_email_template", "root_cause": diagnosis.root_cause.value})
-        draft = template.format(
+        rendered = template.format(
             inv_no=inv_no,
             inv_date=inv_date,
             total=total,
@@ -47,9 +60,15 @@ def communicator_node(state: DiscrepancyGraphState) -> dict[str, Any]:
             g2b_gstin=g2b.get("supplier_gstin", "N/A"),
             explanation=diagnosis.explanation,
         )
+        validated = _split_subject_body(
+            rendered,
+            default_subject=f"GST Reconciliation Clarification — Invoice {inv_no}",
+        )
+        draft_text = f"Subject: {validated.subject}\n\n{validated.body}"
 
     return {
-        "email_draft": draft,
+        "email_draft": draft_text,
+        "email_draft_structured": validated.model_dump(),
         "tool_calls": tool_calls,
         "step_count": int(state.get("step_count", 0)) + 1,
     }

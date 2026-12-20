@@ -21,15 +21,21 @@ export default function InvoiceDetailPage() {
   const [diagnosis, setDiagnosis] = useState<DiagnosisPayload | null>(null);
   const [citations, setCitations] = useState<Array<{ source: string; section: string; excerpt: string }>>([]);
   const [emailDraft, setEmailDraft] = useState("");
+  const [usedFallback, setUsedFallback] = useState(false);
+  const [imsAction, setImsAction] = useState<"accepted" | "rejected" | "pending">("pending");
   const [actionStatus, setActionStatus] = useState("");
 
   const loadItem = useCallback(async () => {
     const data = await apiFetch<ItemDetail>(`/items/${itemId}`);
     setItem(data);
+    setImsAction(
+      data.gstr2b_invoice?.ims_action || data.book_invoice?.ims_action || "pending"
+    );
     if (data.latest_agent_run) {
       setDiagnosis(data.latest_agent_run.diagnosis);
       setToolCalls(data.latest_agent_run.tool_calls);
       setEmailDraft(data.latest_agent_run.email_draft || "");
+      setUsedFallback(Boolean(data.latest_agent_run.used_fallback));
     }
   }, [itemId]);
 
@@ -87,6 +93,7 @@ export default function InvoiceDetailPage() {
             } else if (currentEvent === "email_draft") {
               setEmailDraft(parsed.email_draft || "");
             } else if (currentEvent === "done") {
+              setUsedFallback(Boolean(parsed.used_fallback));
               setActionStatus("AI analysis complete — waiting for accountant decision.");
             }
           }
@@ -110,6 +117,20 @@ export default function InvoiceDetailPage() {
       await loadItem();
     } catch (err) {
       setActionStatus(err instanceof Error ? err.message : "Failed to save decision");
+    }
+  };
+
+  const updateIms = async (nextAction: "accepted" | "rejected" | "pending") => {
+    setImsAction(nextAction);
+    try {
+      await apiFetch(`/items/${itemId}/ims`, {
+        method: "POST",
+        body: JSON.stringify({ ims_action: nextAction }),
+      });
+      setActionStatus(`IMS action updated to ${nextAction}.`);
+      await loadItem();
+    } catch (err) {
+      setActionStatus(err instanceof Error ? err.message : "Failed to update IMS action");
     }
   };
 
@@ -156,9 +177,14 @@ export default function InvoiceDetailPage() {
             Invoice {b?.inv_no_raw || g?.inv_no_raw} · {b?.supplier_name || g?.supplier_name}
           </h1>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <StatusChip value={item.type} />
           <StatusChip value={item.state} />
+          {item.carried_from_id && (
+            <span className="rounded-full bg-indigo-100 px-3 py-1 text-xs font-semibold text-indigo-900 dark:bg-indigo-950 dark:text-indigo-200">
+              Carried forward #{item.carried_from_id}
+            </span>
+          )}
         </div>
       </div>
 
@@ -221,7 +247,8 @@ export default function InvoiceDetailPage() {
               {item.latest_agent_run && (
                 <li>
                   • AI analysis completed ({item.latest_agent_run.tool_calls.length} tool calls,{" "}
-                  {(item.latest_agent_run.latency_ms / 1000).toFixed(2)}s, model: {item.latest_agent_run.model})
+                  {(item.latest_agent_run.latency_ms / 1000).toFixed(2)}s,{" "}
+                  {item.latest_agent_run.tokens} tokens, model: {item.latest_agent_run.model})
                 </li>
               )}
               {item.decisions.map((d) => (
@@ -238,16 +265,23 @@ export default function InvoiceDetailPage() {
           className="rounded-xl border p-6 space-y-4"
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
         >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold uppercase tracking-wide" style={{ color: "var(--text-secondary)" }}>
-              AI Analysis (LangGraph + RAG)
-            </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold uppercase tracking-wide" style={{ color: "var(--text-secondary)" }}>
+                AI Analysis (LangGraph + RAG)
+              </h2>
+              {usedFallback && (
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900 dark:bg-amber-900/60 dark:text-amber-200">
+                  rule-based fallback
+                </span>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => void runAnalysis()}
               disabled={streaming || isViewer}
               title={isViewer ? "Only Accountant or Admin can run AI analysis" : undefined}
-              className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+              className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50 min-h-[40px]"
             >
               {streaming ? "Streaming..." : diagnosis ? "Re-run Analysis" : "Run AI Analysis"}
             </button>
@@ -319,31 +353,51 @@ export default function InvoiceDetailPage() {
             />
           </div>
 
-          <div className="flex flex-wrap gap-2.5">
-            <button
-              type="button"
-              disabled={isViewer}
-              onClick={() => void submitDecision("approve")}
-              className="rounded-md bg-emerald-700 px-4 py-2 text-sm sm:text-base font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
-            >
-              Approve
-            </button>
-            <button
-              type="button"
-              disabled={isViewer}
-              onClick={() => void submitDecision("edit")}
-              className="rounded-md bg-amber-600 px-4 py-2 text-sm sm:text-base font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
-            >
-              Save Edited Draft
-            </button>
-            <button
-              type="button"
-              disabled={isViewer}
-              onClick={() => void submitDecision("reject")}
-              className="rounded-md border border-rose-500 px-4 py-2 text-sm sm:text-base font-semibold text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40 disabled:opacity-50"
-            >
-              Reject
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                disabled={isViewer}
+                onClick={() => void submitDecision("approve")}
+                className="rounded-md bg-emerald-700 px-4 py-2 text-sm sm:text-base font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 min-h-[42px]"
+              >
+                Approve
+              </button>
+              <button
+                type="button"
+                disabled={isViewer}
+                onClick={() => void submitDecision("edit")}
+                className="rounded-md bg-amber-600 px-4 py-2 text-sm sm:text-base font-semibold text-white hover:bg-amber-700 disabled:opacity-50 min-h-[42px]"
+              >
+                Save Edited Draft
+              </button>
+              <button
+                type="button"
+                disabled={isViewer}
+                onClick={() => void submitDecision("reject")}
+                className="rounded-md border border-rose-500 px-4 py-2 text-sm sm:text-base font-semibold text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40 disabled:opacity-50 min-h-[42px]"
+              >
+                Reject
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor="ims-action" className="text-xs font-semibold uppercase" style={{ color: "var(--text-secondary)" }}>
+                IMS Action
+              </label>
+              <select
+                id="ims-action"
+                value={imsAction}
+                disabled={isViewer}
+                onChange={(e) => void updateIms(e.target.value as "accepted" | "rejected" | "pending")}
+                className="rounded-md border px-3 py-2 text-sm disabled:opacity-50 min-h-[42px]"
+                style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-page)" }}
+              >
+                <option value="pending">Pending</option>
+                <option value="accepted">Accepted</option>
+                <option value="rejected">Rejected</option>
+              </select>
+            </div>
           </div>
 
           {actionStatus && (

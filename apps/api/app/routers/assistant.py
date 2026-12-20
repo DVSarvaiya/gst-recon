@@ -11,11 +11,10 @@ from sse_starlette.sse import EventSourceResponse
 
 from app.ai.chat_graph import (
     ALLOWED_RETENTION_DAYS,
+    arun_chat_query,
     derive_chat_title,
     is_abusive_input,
-    run_chat_query,
 )
-from app.ai.rag.ingest import ChunkPayload
 from app.core.rate_limit import enforce_ai_rate_limit
 from app.core.tenant import TenantContext, get_tenant_context
 from app.db.models import (
@@ -23,7 +22,6 @@ from app.db.models import (
     ChatMessage,
     ChatSession,
     Discrepancy,
-    KbChunk,
     Reconciliation,
     User,
     Vendor,
@@ -354,28 +352,9 @@ async def chat_sse(
         for v in vendors
     ]
 
-    chunk_rows = (
-        await db.execute(
-            select(KbChunk).where(
-                (KbChunk.tenant_id.is_(None)) | (KbChunk.tenant_id == ctx.tenant_id)
-            )
-        )
-    ).scalars().all()
-    kb_chunks = [
-        ChunkPayload(
-            source=c.source,
-            section=c.section,
-            text=c.text,
-            url=c.url,
-            tenant_id=c.tenant_id,
-        )
-        for c in chunk_rows
-    ]
-
     context_data = {
         "summary": recon.summary_json if recon else {},
         "vendors": vendor_dicts,
-        "kb_chunks": kb_chunks,
         "open_discrepancies": open_discrepancies,
     }
 
@@ -384,23 +363,25 @@ async def chat_sse(
             "event": "session",
             "data": json.dumps({"session_id": session_id, "title": session_title}),
         }
-        result = run_chat_query(
-            tenant_id=ctx.tenant_id,
-            period=payload.period or "2026-10",
-            question=payload.question,
-            mode=payload.mode,
-            history=history,
-            context_data=context_data,
-        )
 
-        answer_text = result.get("answer", "")
-        tool_calls = result.get("tool_calls", [])
-        citations = result.get("citations", [])
-        suggested_questions = result.get("suggested_questions", [])
-        ref_ids = result.get("referenced_discrepancy_ids", [])
-
-        # Persist assistant turn in its own async DB session
+        # Query pgvector & persist assistant turn in its own async DB session
         async with AsyncSessionLocal() as stream_db:
+            result = await arun_chat_query(
+                db=stream_db,
+                tenant_id=ctx.tenant_id,
+                period=payload.period or "2026-10",
+                question=payload.question,
+                mode=payload.mode,
+                history=history,
+                context_data=context_data,
+            )
+
+            answer_text = result.get("answer", "")
+            tool_calls = result.get("tool_calls", [])
+            citations = result.get("citations", [])
+            suggested_questions = result.get("suggested_questions", [])
+            ref_ids = result.get("referenced_discrepancy_ids", [])
+
             stream_db.add(
                 ChatMessage(
                     session_id=session_id,

@@ -9,6 +9,31 @@ on:
 jobs:
   api-tests-and-evals:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: gst_recon_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d gst_recon_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
     defaults:
       run:
         working-directory: .
@@ -30,30 +55,64 @@ jobs:
         run: |
           ruff check --config apps/api/pyproject.toml apps/api data_gen evals
 
-      - name: Run unit tests
+      - name: Run Alembic migrations & seed pgvector KB
         env:
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/gst_recon_test
+          SYNC_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/gst_recon_test
+          PYTHONPATH: apps/api:.
+        run: |
+          cd apps/api && alembic -c app/db/alembic.ini upgrade head
+          cd ../..
+          python - <<'EOF'
+          import asyncio
+          from app.db.session import AsyncSessionLocal
+          from app.db.seed import seed_demo_workspace
+
+          async def main():
+              async with AsyncSessionLocal() as db:
+                  await seed_demo_workspace(db)
+
+          asyncio.run(main())
+          EOF
+
+      - name: Run unit and integration tests with coverage
+        env:
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/gst_recon_test
+          SYNC_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/gst_recon_test
+          REDIS_URL: redis://localhost:6379/0
+          LLM_PROVIDER: none
           PYTHONPATH: apps/api:.
           ENVIRONMENT: test
         run: |
-          pytest apps/api/tests -v
+          pytest apps/api/tests -v --cov=apps/api/app --cov-report=term-missing --cov-fail-under=70
 
-      - name: Run matcher evaluation (gate F1 >= 0.97)
+      - name: Run matcher evaluation (hard held-out seed=2026)
         env:
           PYTHONPATH: apps/api:.
         run: |
-          python -m evals.matcher_eval --min-f1 0.97
+          python -m evals.matcher_eval --min-f1 0.90
 
-      - name: Run RAG evaluation (offline retrieval check)
+      - name: Run RAG evaluation (real pgvector retrieval & grounded generation)
         env:
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/gst_recon_test
+          SYNC_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/gst_recon_test
           PYTHONPATH: apps/api:.
         run: |
-          python -m evals.rag_eval --min-hit-rate 0.90
+          python -m evals.rag_eval --mode fallback --min-hit-rate 0.85
 
-      - name: Run agent evaluation (schema & mock baseline)
+      - name: Run agent evaluation (deterministic baseline without discrepancy_type hint)
         env:
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/gst_recon_test
+          SYNC_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/gst_recon_test
           PYTHONPATH: apps/api:.
         run: |
-          python -m evals.agent_eval --min-accuracy 0.85
+          python -m evals.agent_eval --mode fallback --min-accuracy 0.80
+
+      - name: Upload evaluation JSON artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: evals/results/
 
   web-lint-and-build:
     runs-on: ubuntu-latest

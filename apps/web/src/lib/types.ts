@@ -11,6 +11,7 @@ export interface ReconciliationSummary {
   id: number;
   period: string;
   status: string;
+  error?: string | null;
   total_books: number;
   total_2b: number;
   matched_count: number;
@@ -21,6 +22,7 @@ export interface ReconciliationSummary {
   summary: {
     matched_exact?: number;
     matched_tolerance?: number;
+    carried_forward?: number;
     by_type?: Record<string, number>;
   };
   top_suppliers_at_risk: Array<{
@@ -38,12 +40,14 @@ export interface DiscrepancyItem {
   confidence: number;
   amount_at_risk: string;
   match_id: number | null;
+  carried_from_id?: number | null;
   supplier_name: string;
   supplier_gstin: string;
   book_inv_no: string | null;
   gstr2b_inv_no: string | null;
   book_total: string | null;
   gstr2b_total: string | null;
+  ims_action?: "accepted" | "rejected" | "pending";
   details: Record<string, unknown>;
 }
 
@@ -61,6 +65,7 @@ export interface InvoiceRecord {
   cess: string;
   total: string;
   gstin_valid: boolean;
+  ims_action?: "accepted" | "rejected" | "pending";
 }
 
 export interface DiagnosisPayload {
@@ -80,6 +85,7 @@ export interface ItemDetail {
   confidence: number;
   amount_at_risk: string;
   match_id: number | null;
+  carried_from_id?: number | null;
   details: Record<string, unknown>;
   book_invoice: InvoiceRecord | null;
   gstr2b_invoice: InvoiceRecord | null;
@@ -91,6 +97,7 @@ export interface ItemDetail {
     tokens: number;
     latency_ms: number;
     model: string;
+    used_fallback?: boolean;
     created_at: string;
   } | null;
   decisions: Array<{

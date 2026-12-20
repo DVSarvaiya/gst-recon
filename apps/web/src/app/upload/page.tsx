@@ -25,6 +25,7 @@ export default function UploadWizardPage() {
   const [booksFile, setBooksFile] = useState<File | null>(null);
   const [g2bFile, setG2bFile] = useState<File | null>(null);
   const [statusLog, setStatusLog] = useState<string[]>([]);
+  const [jobError, setJobError] = useState<string>("");
   const [errors, setErrors] = useState<Array<{ row: number; field: string; message: string }>>([]);
   const [running, setRunning] = useState(false);
 
@@ -37,31 +38,40 @@ export default function UploadWizardPage() {
       .catch(() => {});
   }, []);
 
-  const uploadOne = async (file: File, type: "books" | "gstr2b") => {
+  const uploadOne = async (file: File, type: "books" | "gstr2b"): Promise<boolean> => {
     const fd = new FormData();
     fd.append("type", type);
     fd.append("period", period);
     if (templateId && type === "books") fd.append("template_id", templateId);
     fd.append("file", file);
     const created = await apiFetch<{ id: number }>("/uploads", { method: "POST", body: fd });
-    setStatusLog((prev) => [...prev, `Uploaded ${type} (${file.name}) -> job #${created.id}`]);
+    setStatusLog((prev) => [...prev, `Uploaded ${type} (${file.name}) -> queued job #${created.id}`]);
 
-    for (let i = 0; i < 15; i++) {
-      await new Promise((r) => setTimeout(r, 400));
+    for (let i = 0; i < 120; i++) {
+      await new Promise((r) => setTimeout(r, 500));
       const st = await apiFetch<{
         status: string;
         row_count: number;
         error_report: Array<{ row: number; field: string; message: string }>;
       }>(`/uploads/${created.id}`);
-      if (st.status === "done" || st.status === "failed") {
+      if (st.status === "done") {
         setStatusLog((prev) => [
           ...prev,
-          `${type} parse ${st.status}: ${st.row_count} rows (${st.error_report.length} warnings)`,
+          `${type} parse done: ${st.row_count} rows (${st.error_report.length} warnings)`,
         ]);
         if (st.error_report.length) setErrors((prev) => [...prev, ...st.error_report]);
-        return;
+        return true;
+      }
+      if (st.status === "failed") {
+        const msg = st.error_report?.[0]?.message || `${type} parse job failed`;
+        setStatusLog((prev) => [...prev, `${type} parse failed: ${msg}`]);
+        if (st.error_report.length) setErrors((prev) => [...prev, ...st.error_report]);
+        setJobError(`Upload job #${created.id} (${type}) failed: ${msg}`);
+        return false;
       }
     }
+    setJobError(`Upload job #${created.id} (${type}) timed out while waiting for worker.`);
+    return false;
   };
 
   const handleRun = async (e: React.FormEvent) => {
@@ -69,19 +79,48 @@ export default function UploadWizardPage() {
     setRunning(true);
     setErrors([]);
     setStatusLog([]);
+    setJobError("");
     try {
-      if (booksFile) await uploadOne(booksFile, "books");
-      if (g2bFile) await uploadOne(g2bFile, "gstr2b");
+      if (booksFile) {
+        const ok = await uploadOne(booksFile, "books");
+        if (!ok) return;
+      }
+      if (g2bFile) {
+        const ok = await uploadOne(g2bFile, "gstr2b");
+        if (!ok) return;
+      }
 
-      const recon = await apiFetch<{ id: number }>("/reconciliations", {
+      const recon = await apiFetch<{ id: number; status: string }>("/reconciliations", {
         method: "POST",
-        body: JSON.stringify({ period }),
+        body: JSON.stringify({
+          period,
+          template_id: templateId ? Number(templateId) : null,
+        }),
       });
-      setStatusLog((prev) => [...prev, `Reconciliation #${recon.id} started for ${period}...`]);
-      await new Promise((r) => setTimeout(r, 1200));
-      router.push("/");
+      setStatusLog((prev) => [...prev, `Reconciliation #${recon.id} ${recon.status} for ${period}...`]);
+
+      for (let i = 0; i < 120; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        const summary = await apiFetch<{ status: string; error?: string | null }>(
+          `/reconciliations/${recon.id}/summary`
+        );
+        if (summary.status === "done") {
+          setStatusLog((prev) => [...prev, `Reconciliation #${recon.id} done.`]);
+          router.push("/");
+          return;
+        }
+        if (summary.status === "failed") {
+          const msg = summary.error || "Worker reported reconciliation failure.";
+          setStatusLog((prev) => [...prev, `Reconciliation #${recon.id} failed: ${msg}`]);
+          setJobError(`Reconciliation #${recon.id} failed: ${msg}`);
+          return;
+        }
+      }
+      setJobError(`Reconciliation #${recon.id} timed out waiting for worker.`);
     } catch (err) {
-      setStatusLog((prev) => [...prev, `Error: ${err instanceof Error ? err.message : "Upload failed"}`]);
+      const msg = err instanceof Error ? err.message : "Upload failed";
+      setStatusLog((prev) => [...prev, `Error: ${msg}`]);
+      setJobError(msg);
     } finally {
       setRunning(false);
     }
@@ -111,7 +150,7 @@ export default function UploadWizardPage() {
               value={period}
               onChange={(e) => setPeriod(e.target.value)}
               required
-              className="mt-1.5 w-full rounded-md border px-3.5 py-2 text-sm sm:text-base"
+              className="mt-1.5 w-full rounded-md border px-3.5 py-2 text-sm sm:text-base min-h-[44px]"
               style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-page)" }}
             />
           </div>
@@ -124,7 +163,7 @@ export default function UploadWizardPage() {
               id="mapping-template"
               value={templateId}
               onChange={(e) => setTemplateId(e.target.value)}
-              className="mt-1.5 w-full rounded-md border px-3.5 py-2 text-sm sm:text-base"
+              className="mt-1.5 w-full rounded-md border px-3.5 py-2 text-sm sm:text-base min-h-[44px]"
               style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-page)" }}
             >
               {templates.map((t) => (
@@ -183,16 +222,26 @@ export default function UploadWizardPage() {
         <button
           type="submit"
           disabled={running || isViewer}
-          className="rounded-md bg-teal-700 px-6 py-2.5 text-sm sm:text-base font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+          className="rounded-md bg-teal-700 px-6 py-2.5 text-sm sm:text-base font-semibold text-white hover:bg-teal-800 disabled:opacity-50 min-h-[44px]"
         >
-          {running ? "Parsing & Matching..." : "Upload & Run Reconciliation"}
+          {running ? "Processing Job..." : "Upload & Run Reconciliation"}
         </button>
       </form>
+
+      {jobError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-400 bg-rose-50 p-4 text-sm font-medium text-rose-900 dark:border-rose-700 dark:bg-rose-950/60 dark:text-rose-200"
+        >
+          {jobError}
+        </div>
+      )}
 
       {statusLog.length > 0 && (
         <div
           className="rounded-xl border p-4 text-sm sm:text-base space-y-1"
           role="status"
+          aria-live="polite"
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
         >
           {statusLog.map((line, i) => (

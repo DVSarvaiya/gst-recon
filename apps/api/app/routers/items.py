@@ -1,4 +1,5 @@
 import json
+import logging
 import time
 from typing import Any, Optional
 
@@ -9,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
 
 from app.ai.graph import get_discrepancy_graph, resume_discrepancy_graph
-from app.ai.rag.ingest import ChunkPayload
 from app.core.auth import UserRole, require_roles
 from app.core.rate_limit import enforce_ai_rate_limit
 from app.core.tenant import TenantContext, get_tenant_context
@@ -19,13 +19,13 @@ from app.db.models import (
     Decision,
     Discrepancy,
     Gstr2bInvoice,
-    KbChunk,
     Match,
     Vendor,
 )
 from app.db.session import get_db
 
 router = APIRouter(tags=["items"])
+logger = logging.getLogger(__name__)
 
 
 class DecisionRequest(BaseModel):
@@ -42,6 +42,10 @@ class BulkDecisionRequest(BaseModel):
 
 class ConfirmMatchRequest(BaseModel):
     confirmed: bool
+
+
+class ImsActionRequest(BaseModel):
+    ims_action: str  # accepted | rejected | pending
 
 
 def _serialize_invoice(inv: BookInvoice | Gstr2bInvoice | None) -> Optional[dict[str, Any]]:
@@ -61,6 +65,7 @@ def _serialize_invoice(inv: BookInvoice | Gstr2bInvoice | None) -> Optional[dict
         "cess": str(inv.cess),
         "total": str(inv.total),
         "gstin_valid": inv.gstin_valid,
+        "ims_action": inv.ims_action,
     }
 
 
@@ -121,6 +126,7 @@ async def get_item_detail(
         "confidence": disc.confidence,
         "amount_at_risk": str(disc.amount_at_risk),
         "match_id": disc.match_id,
+        "carried_from_id": disc.carried_from_id,
         "details": disc.details,
         "book_invoice": _serialize_invoice(book),
         "gstr2b_invoice": _serialize_invoice(g2b),
@@ -132,6 +138,7 @@ async def get_item_detail(
             "tokens": latest_run.tokens,
             "latency_ms": latest_run.latency_ms,
             "model": latest_run.model,
+            "used_fallback": latest_run.used_fallback,
             "created_at": latest_run.created_at.isoformat(),
         }
         if latest_run
@@ -189,30 +196,44 @@ async def analyze_item_sse(
         )
     ).scalar_one_or_none() if gstin else None
 
-    chunk_rows = (
-        await db.execute(
-            select(KbChunk).where(
-                (KbChunk.tenant_id.is_(None)) | (KbChunk.tenant_id == ctx.tenant_id)
-            )
+    similar_invoices: list[dict[str, Any]] = []
+    if gstin:
+        sim_stmt = select(BookInvoice).where(
+            BookInvoice.tenant_id == ctx.tenant_id,
+            BookInvoice.supplier_gstin == gstin,
         )
-    ).scalars().all()
-    kb_chunks = [
-        ChunkPayload(
-            source=c.source,
-            section=c.section,
-            text=c.text,
-            url=c.url,
-            tenant_id=c.tenant_id,
-        )
-        for c in chunk_rows
-    ]
+        if book is not None:
+            sim_stmt = sim_stmt.where(BookInvoice.id != book.id)
+        candidates = (await db.execute(sim_stmt.order_by(BookInvoice.id.desc()).limit(25))).scalars().all()
+        target_total = book.total if book else (g2b.total if g2b else None)
+        if target_total is not None:
+            candidates.sort(key=lambda r: abs(r.total - target_total))
+        for cand in candidates[:5]:
+            if target_total is None or target_total == 0 or abs(cand.total - target_total) <= (target_total * 25 / 100):
+                similar_invoices.append(
+                    {
+                        "id": cand.id,
+                        "supplier_gstin": cand.supplier_gstin,
+                        "inv_no_raw": cand.inv_no_raw,
+                        "inv_no_norm": cand.inv_no_norm,
+                        "inv_date": cand.inv_date.isoformat(),
+                        "total": str(cand.total),
+                    }
+                )
 
-    thread_id = f"tenant-{ctx.tenant_id}-disc-{disc.id}"
+    if disc.type in {"missing_in_2b", "duplicate"}:
+        coarse_category = "missing_in_2b"
+    elif disc.type == "missing_in_books":
+        coarse_category = "missing_in_books"
+    else:
+        coarse_category = "mismatched"
+
+    thread_id = f"item-{disc.id}"
     disc.thread_id = thread_id
     await db.commit()
 
     evidence = {
-        "discrepancy_type": disc.type,
+        "coarse_category": coarse_category,
         "period": disc.period,
         "book_invoice": _serialize_invoice(book),
         "gstr2b_invoice": _serialize_invoice(g2b),
@@ -224,7 +245,7 @@ async def analyze_item_sse(
         }
         if vendor
         else None,
-        "kb_chunks": kb_chunks,
+        "similar_invoices": similar_invoices,
     }
 
     async def event_stream():
@@ -254,6 +275,7 @@ async def analyze_item_sse(
         tool_calls = vals.get("tool_calls", [])
         email_draft = vals.get("email_draft", "")
         cited_passages = vals.get("cited_passages", [])
+        used_fallback = bool(vals.get("used_fallback", False))
         latency_ms = int((time.perf_counter() - t0) * 1000)
 
         for tc in tool_calls:
@@ -273,6 +295,7 @@ async def analyze_item_sse(
             tokens=int(vals.get("tokens", 0)),
             latency_ms=latency_ms,
             model=str(vals.get("model", "deterministic-investigator")),
+            used_fallback=used_fallback,
         )
         db.add(run)
         await db.commit()
@@ -284,6 +307,7 @@ async def analyze_item_sse(
                     "status": "paused_for_human_review",
                     "thread_id": thread_id,
                     "latency_ms": latency_ms,
+                    "used_fallback": used_fallback,
                 }
             ),
         }
@@ -312,6 +336,14 @@ async def decide_item(
         raise HTTPException(status_code=404, detail="Discrepancy item not found")
 
     if disc.thread_id:
+        graph = get_discrepancy_graph()
+        config = {"configurable": {"thread_id": disc.thread_id}}
+        snapshot = graph.get_state(config)
+        if not snapshot or not snapshot.next:
+            raise HTTPException(
+                status_code=409,
+                detail="No pending human-review interrupt found for this discrepancy. Run AI analysis first.",
+            )
         try:
             resume_discrepancy_graph(
                 disc.thread_id,
@@ -321,9 +353,16 @@ async def decide_item(
                     "user_id": ctx.user_id,
                 },
             )
-        except Exception:
-            # Graph may not be paused in current process memory if server restarted
-            pass
+        except Exception as exc:
+            logger.exception(
+                "Failed resuming discrepancy graph for item_id=%s thread_id=%s",
+                item_id,
+                disc.thread_id,
+            )
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to resume paused approval workflow: {exc}",
+            ) from exc
 
     if payload.action == "reject":
         disc.state = "open"
@@ -413,3 +452,50 @@ async def confirm_match(
 
     await db.commit()
     return {"match_id": match.id, "status": match.status, "confirmed": payload.confirmed}
+
+
+@router.post("/items/{item_id}/ims")
+async def update_ims_action(
+    item_id: int,
+    payload: ImsActionRequest,
+    ctx: TenantContext = Depends(get_tenant_context),
+    _=Depends(require_roles([UserRole.ADMIN, UserRole.ACCOUNTANT])),
+    db: AsyncSession = Depends(get_db),
+):
+    if payload.ims_action not in {"accepted", "rejected", "pending"}:
+        raise HTTPException(
+            status_code=400, detail="ims_action must be accepted, rejected, or pending"
+        )
+    d_res = await db.execute(
+        select(Discrepancy).where(
+            Discrepancy.id == item_id, Discrepancy.tenant_id == ctx.tenant_id
+        )
+    )
+    disc = d_res.scalar_one_or_none()
+    if disc is None:
+        raise HTTPException(status_code=404, detail="Discrepancy item not found")
+
+    if disc.book_id:
+        book = (
+            await db.execute(
+                select(BookInvoice).where(
+                    BookInvoice.id == disc.book_id, BookInvoice.tenant_id == ctx.tenant_id
+                )
+            )
+        ).scalar_one_or_none()
+        if book:
+            book.ims_action = payload.ims_action
+
+    if disc.gstr2b_id:
+        g2b = (
+            await db.execute(
+                select(Gstr2bInvoice).where(
+                    Gstr2bInvoice.id == disc.gstr2b_id, Gstr2bInvoice.tenant_id == ctx.tenant_id
+                )
+            )
+        ).scalar_one_or_none()
+        if g2b:
+            g2b.ims_action = payload.ims_action
+
+    await db.commit()
+    return {"item_id": disc.id, "ims_action": payload.ims_action}

@@ -76,6 +76,15 @@ def test_stage5_tax_split_mismatch():
     assert res.discrepancies[0].type == "tax_split_mismatch"
 
 
+def test_period_mismatch():
+    books = [_inv(1, dt=date(2026, 9, 10))]
+    g2b = [_inv(10, dt=date(2026, 10, 12))]
+    res = reconcile_invoices(books, g2b, MatchConfig(date_window_days=5))
+    assert res.matches[0].stage == "period_check"
+    assert res.discrepancies[0].type == "period_mismatch"
+    assert res.discrepancies[0].details["days_diff"] == 32
+
+
 def test_stage6_duplicates_and_leftovers():
     books = [
         _inv(1, inv_no="SF/26/1001"),

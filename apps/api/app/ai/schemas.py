@@ -31,6 +31,11 @@ class Diagnosis(BaseModel):
     citations: list[str] = Field(default_factory=list)
 
 
+class EmailDraft(BaseModel):
+    subject: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1)
+
+
 class DiscrepancyGraphState(TypedDict, total=False):
     discrepancy_id: int
     tenant_id: int
@@ -38,12 +43,14 @@ class DiscrepancyGraphState(TypedDict, total=False):
     diagnosis: Optional[Diagnosis]
     cited_passages: list[dict[str, Any]]
     email_draft: Optional[str]
+    email_draft_structured: Optional[dict[str, str]]
     decision: Optional[dict[str, Any]]
     tool_calls: list[dict[str, Any]]
     step_count: int
     max_steps: int
     tokens: int
     model: str
+    used_fallback: bool
     needs_email: bool
 
 

@@ -16,11 +16,3 @@ def route_after_investigate(state: DiscrepancyGraphState) -> str:
     if diagnosis is None or diagnosis.root_cause == RootCause.UNKNOWN:
         return "human_review"
     return "policy_check"
-
-
-def route_after_policy(state: DiscrepancyGraphState) -> str:
-    """Skip email drafting for internal-only items like rounding/duplicate if no vendor outreach needed."""
-    diagnosis = state.get("diagnosis")
-    if diagnosis and diagnosis.root_cause in {RootCause.ROUNDING, RootCause.DUPLICATE}:
-        return "draft_email"  # generates concise internal note rather than supplier email
-    return "draft_email"

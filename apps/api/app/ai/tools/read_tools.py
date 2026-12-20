@@ -1,37 +1,12 @@
-from pathlib import Path
 from typing import Any, Optional
 
-from app.ai.rag.ingest import ChunkPayload, chunk_markdown_by_heading
-from app.ai.rag.retriever import hybrid_search_chunks
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
+
+from app.ai.rag.retriever import RetrievedChunk, ahybrid_search_db, hybrid_search_db
+from app.db.session import SyncSessionLocal
 from app.ingestion.gstin import validate_gstin
 from app.ingestion.normalizers import mask_pan_in_text
-
-KB_SEED_DIR = Path(__file__).resolve().parents[5] / "data_gen" / "kb_seed"
-
-
-def load_seed_chunks(tenant_id: Optional[int] = None) -> list[ChunkPayload]:
-    """Load shared public GST rules and demo client SOP chunks when DB chunks aren't supplied."""
-    chunks: list[ChunkPayload] = []
-    gst_rules_path = KB_SEED_DIR / "gst_rules.md"
-    if gst_rules_path.exists():
-        chunks.extend(
-            chunk_markdown_by_heading(
-                gst_rules_path.read_text(encoding="utf-8"),
-                source="gst_rules.md",
-                url="https://cbic-gst.gov.in/",
-                tenant_id=None,
-            )
-        )
-    sop_path = KB_SEED_DIR / "demo_client_sop.md"
-    if sop_path.exists() and tenant_id is not None:
-        chunks.extend(
-            chunk_markdown_by_heading(
-                sop_path.read_text(encoding="utf-8"),
-                source="demo_client_sop.md",
-                tenant_id=tenant_id,
-            )
-        )
-    return chunks
 
 
 def get_invoice_pair(evidence: dict[str, Any]) -> dict[str, Any]:
@@ -109,14 +84,7 @@ def _clean_chunk_body(text: str, section: str) -> str:
     return text.strip()
 
 
-def search_gst_rules(
-    query: str,
-    chunks: Optional[list[ChunkPayload]] = None,
-    min_score: Optional[float] = None,
-) -> list[dict[str, Any]]:
-    """Read-only RAG tool: search shared public GST material (tenant_id is None)."""
-    corpus = [c for c in (chunks or load_seed_chunks()) if c.tenant_id is None]
-    hits = hybrid_search_chunks(query, corpus, tenant_id=None, top_k=4, min_score=min_score)
+def _format_rag_hits(hits: list[RetrievedChunk]) -> list[dict[str, Any]]:
     if not hits:
         return [{"status": "not found in the knowledge base"}]
     return [
@@ -131,26 +99,70 @@ def search_gst_rules(
     ]
 
 
+def search_gst_rules(
+    query: str,
+    *,
+    session: Optional[Session] = None,
+    min_score: Optional[float] = None,
+) -> list[dict[str, Any]]:
+    """Read-only RAG tool: search shared public GST material in pgvector (tenant_id is None)."""
+    if session is not None:
+        hits = hybrid_search_db(
+            session, query, tenant_id=None, scope="rules", top_k=4, min_score=min_score
+        )
+        return _format_rag_hits(hits)
+    with SyncSessionLocal() as db:
+        hits = hybrid_search_db(
+            db, query, tenant_id=None, scope="rules", top_k=4, min_score=min_score
+        )
+        return _format_rag_hits(hits)
+
+
 def search_client_sop(
     query: str,
     tenant_id: int,
-    chunks: Optional[list[ChunkPayload]] = None,
+    *,
+    session: Optional[Session] = None,
     min_score: Optional[float] = None,
 ) -> list[dict[str, Any]]:
-    """Read-only RAG tool: search tenant-specific SOP chunks only."""
-    corpus = [c for c in (chunks or load_seed_chunks(tenant_id)) if c.tenant_id == tenant_id]
-    hits = hybrid_search_chunks(query, corpus, tenant_id=tenant_id, top_k=4, min_score=min_score)
-    if not hits:
-        return [{"status": "not found in the knowledge base"}]
-    return [
-        {
-            "source": h.source,
-            "section": h.section,
-            "excerpt": _clean_chunk_body(h.text, h.section),
-            "score": h.score,
-        }
-        for h in hits
-    ]
+    """Read-only RAG tool: search tenant-specific SOP chunks in pgvector."""
+    if session is not None:
+        hits = hybrid_search_db(
+            session, query, tenant_id=tenant_id, scope="sop", top_k=4, min_score=min_score
+        )
+        return _format_rag_hits(hits)
+    with SyncSessionLocal() as db:
+        hits = hybrid_search_db(
+            db, query, tenant_id=tenant_id, scope="sop", top_k=4, min_score=min_score
+        )
+        return _format_rag_hits(hits)
+
+
+async def asearch_gst_rules(
+    session: AsyncSession,
+    query: str,
+    *,
+    min_score: Optional[float] = None,
+) -> list[dict[str, Any]]:
+    """Async read-only RAG tool: search shared public GST material in pgvector."""
+    hits = await ahybrid_search_db(
+        session, query, tenant_id=None, scope="rules", top_k=4, min_score=min_score
+    )
+    return _format_rag_hits(hits)
+
+
+async def asearch_client_sop(
+    session: AsyncSession,
+    query: str,
+    tenant_id: int,
+    *,
+    min_score: Optional[float] = None,
+) -> list[dict[str, Any]]:
+    """Async read-only RAG tool: search tenant-specific SOP chunks in pgvector."""
+    hits = await ahybrid_search_db(
+        session, query, tenant_id=tenant_id, scope="sop", top_k=4, min_score=min_score
+    )
+    return _format_rag_hits(hits)
 
 
 def get_vendor_contact(evidence: dict[str, Any]) -> dict[str, str]:

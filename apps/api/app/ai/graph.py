@@ -60,6 +60,19 @@ def build_discrepancy_graph(checkpointer=None):
 _compiled_graph = None
 
 
+def init_discrepancy_graph(checkpointer=None):
+    """Compile and cache the discrepancy graph once at startup."""
+    global _compiled_graph
+    _compiled_graph = build_discrepancy_graph(checkpointer=checkpointer)
+    return _compiled_graph
+
+
+def reset_discrepancy_graph() -> None:
+    """Clear the cached compiled graph (used to simulate process restart in tests)."""
+    global _compiled_graph
+    _compiled_graph = None
+
+
 def get_discrepancy_graph():
     global _compiled_graph
     if _compiled_graph is None:

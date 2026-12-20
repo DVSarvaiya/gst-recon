@@ -39,19 +39,19 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: str = ""
     GROQ_API_KEY: str = ""
 
-    # Separate embedding settings (default "local" needs no paid API key)
-    EMBEDDING_PROVIDER: str = "local"
+    # Separate embedding settings (local fastembed BAAI/bge-small-en-v1.5 = 384 dims)
+    EMBEDDING_PROVIDER: str = "fastembed"
     EMBEDDING_API_KEY: str = ""
     EMBEDDING_BASE_URL: str = ""
-    EMBEDDING_MODEL: str = "text-embedding-3-small"
-    EMBEDDING_DIM: int = 1536
+    EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
+    EMBEDDING_DIM: int = 384
 
     # Guardrails & operational limits
     AI_MAX_TOOL_CALLS: int = 8
     AI_MAX_TOKENS: int = 4096
     AI_TIMEOUT_SECONDS: int = 25
     AI_RATE_LIMIT_PER_MINUTE: int = 30
-    RAG_MIN_SIMILARITY: float = 0.25
+    RAG_MIN_SIMILARITY: float = 0.52
 
     @property
     def effective_llm_api_key(self) -> str:
@@ -74,6 +74,18 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> List[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    def validate_production_security(self) -> None:
+        if self.ENVIRONMENT.lower() == "production":
+            insecure_defaults = {
+                "dev-secret-change-in-production",
+                "change-me-in-production-use-a-long-random-string",
+                "",
+            }
+            if self.JWT_SECRET_KEY in insecure_defaults or len(self.JWT_SECRET_KEY) < 32:
+                raise RuntimeError(
+                    "JWT_SECRET_KEY must be at least 32 characters and not a default value in production."
+                )
 
 
 @lru_cache

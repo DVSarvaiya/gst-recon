@@ -3,7 +3,7 @@ from app.ai.agents.investigator import _parse_diagnosis_json, investigator_node
 from app.ai.agents.policy import policy_node
 from app.ai.agents.supervisor import route_after_investigate
 from app.ai.chat_graph import run_chat_query
-from app.ai.schemas import Diagnosis, RootCause
+from app.ai.schemas import CitedPassage, Diagnosis, EmailDraft, RootCause
 from app.core.config import Settings
 
 
@@ -12,7 +12,7 @@ def test_agent_pipeline_produces_valid_diagnosis_citations_and_draft():
         "discrepancy_id": 101,
         "tenant_id": 1,
         "evidence": {
-            "discrepancy_type": "tax_split_mismatch",
+            "coarse_category": "mismatched",
             "period": "2026-10",
             "book_invoice": {
                 "supplier_gstin": "24AAACS1234F1Z5",
@@ -53,9 +53,13 @@ def test_agent_pipeline_produces_valid_diagnosis_citations_and_draft():
 
     s2 = {**s1, **policy_node(s1)}
     assert len(s2["diagnosis"].citations) >= 1
+    assert all(isinstance(CitedPassage(**p), CitedPassage) for p in s2["cited_passages"])
 
     s3 = {**s2, **communicator_node(s2)}
     assert "Sharma Fabrics" in s3["email_draft"]
+    draft_obj = EmailDraft(**s3["email_draft_structured"])
+    assert draft_obj.subject
+    assert "Sharma Fabrics" in draft_obj.body
 
 
 def test_supervisor_routes_unknown_directly_to_human_review():

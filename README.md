@@ -1,6 +1,6 @@
 # GST Invoice Reconciliation Platform
 
-A multi-tenant web application that ingests a client's purchase register and GSTR-2B, reconciles them deterministically across a 6-stage matching pipeline, explains flagged mismatches using a LangGraph AI agent team with RAG citations, and keeps the accountant in control via human-in-the-loop approval gates.
+A multi-tenant web application that ingests a client's purchase register and GSTR-2B, reconciles them deterministically across a multi-stage matching pipeline, explains flagged mismatches using a LangGraph AI agent team with `pgvector` RAG citations, and keeps the accountant in control via durable human-in-the-loop approval pauses.
 
 > **Disclaimer:** This project is built on synthetic data for educational and engineering demonstration purposes. The knowledge base and rule explanations are reference material, not legal or tax advice.
 
@@ -11,95 +11,88 @@ A multi-tenant web application that ingests a client's purchase register and GST
 ### 1. Deterministic Ingestion & Matching (`apps/api/app/ingestion`, `apps/api/app/matching`)
 - **GSTIN Validator:** 15-character structure, valid state codes, and mod-36 checksum validation.
 - **Normalization:** Canonicalizes invoice numbers (e.g., `INV/0042`, `INV-42`, and `42` align while preserving custom prefixes), parses multi-format dates and formatted currency amounts, and masks PAN-like tokens before LLM prompts.
-- **Parsers & Templates:** CSV/XLSX purchase registers with reusable per-tenant column mapping templates (`mapping_templates`) and GST portal-style GSTR-2B JSON (`data.docdata.b2b`).
-- **6-Stage One-to-One Matching Engine:** `exact -> tolerance -> tax_split -> period_check -> fuzzy_invoice (rapidfuzz) -> fuzzy_gstin -> leftovers (missing_in_2b, missing_in_books, duplicate)`. Low-confidence fuzzy pairs route to **Needs Review**.
+- **Parsers & Templates:** CSV/XLSX purchase registers with reusable per-tenant column mapping templates (`mapping_templates`, including per-template `tolerance_amount` and `date_window_days`) and GST portal-style GSTR-2B JSON (`data.docdata.b2b`).
+- **One-to-One Matching Engine (`apps/api/app/matching/stages.py`):** 7 sequential passes (`exact -> tolerance -> tax_split -> period_check -> fuzzy_invoice (rapidfuzz) -> fuzzy_gstin -> leftovers: missing_in_2b, missing_in_books, duplicate`). Low-confidence fuzzy pairs route to **Needs Review**.
+- **Period Carry-Forward & IMS Actions:** Unresolved items carry forward idempotently to the next period (`POST /reconciliations/{id}/carry-forward`), and invoices track an IMS action (`pending`, `accepted`, `rejected`).
 
-### 2. Multi-Tenant Auth, RBAC & Database (`apps/api/app/core`, `apps/api/app/db`)
-- **Roles:** `admin`, `accountant`, and `viewer` enforced in FastAPI (`require_roles`) and reflected in the UI with read-only permission notices (`RoleNotice`).
-- **Tenant Isolation:** Every tenant table carries `tenant_id`, enforced via a central `TenantContext` dependency (`tenant.py`), and vector/SOP searches filter by `(tenant_id IS NULL OR tenant_id = :tenant_id)`.
-- **PostgreSQL + `pgvector`:** Stores relational tables, `1536`-dim document chunk embeddings (`kb_documents`, `kb_chunks`), audit logs (`agent_runs`, `decisions`), and persisted assistant conversations (`chat_sessions`, `chat_messages`).
-- **Demo Seeder:** Automatically seeds **Apex Trading Co (Demo)** with 3 personas, Tally mapping template, public GST rules, client SOPs, 18 suppliers, and a 240-invoice period (`2026-10`) on first startup.
+### 2. Multi-Tenant Auth, RBAC, Worker & Database (`apps/api/app/core`, `apps/api/app/db`, `apps/api/app/worker.py`)
+- **Roles & Auth:** `admin`, `accountant`, and `viewer` enforced via HS256 JWT (`require_roles`) and verified on page load via `GET /auth/me` (`useAuth.tsx`, clearing invalid/expired sessions on `401`). Production startup rejects default or `<32`-char `JWT_SECRET_KEY`.
+  - *Security Trade-off:* The web client stores the bearer token in `localStorage` rather than `httpOnly` cookies to avoid cross-origin CSRF complexity between Next.js and FastAPI; this relies on strict React XSS avoidance and CSP in production.
+- **Tenant Isolation:** Every tenant table carries `tenant_id`, enforced via `TenantContext` (`tenant.py`), and `pgvector` queries filter strictly by `tenant_id IS NULL` (`scope="rules"`) or `tenant_id = :tenant_id` (`scope="sop"`).
+- **RQ Background Worker & Redis Rate Limiting:** Uploads and reconciliations enqueue onto Redis RQ (`recon` queue in `worker.py`) using a dedicated sync DB session (`queued -> parsing/running -> done/failed`). AI endpoints enforce per-tenant fixed-window limits in Redis (`INCR` + `EXPIRE`).
+- **PostgreSQL + `pgvector` Retrieval (`apps/api/app/ai/rag`):** Batch-embeds chunks with `fastembed` (`BAAI/bge-small-en-v1.5`, **384 dimensions**) into `kb_chunks.embedding` with an HNSW `vector_cosine_ops` index. Queries embed only the incoming question, fetch top-20 cosine candidates from `pgvector` (`vector_candidates`), rerank with keyword overlap and exact GST section/rule boosts, return top-4, and refuse below `RAG_MIN_SIMILARITY` (`"not found in the knowledge base"`).
 
 ### 3. LangGraph AI Agents & Assistant (`apps/api/app/ai`)
-- **Provider-Agnostic LLM Client (`llm.py`):** Works with any OpenAI-compatible provider via `.env` (`groq`, `gemini`, `openrouter`, `ollama`, `openai`), with **Groq free tier** (`openai/gpt-oss-120b`) configured by default and zero-cost deterministic local embeddings (`EMBEDDING_PROVIDER=local`) for RAG.
-- **Per-Discrepancy Workflow (`graph.py`):** Rule-based Supervisor + read-only `Investigator` (Pydantic `Diagnosis` with JSON fallback), `Policy (RAG)`, and `Communicator` (editable supplier email/internal note — never auto-sent), pausing at `human_review` via LangGraph `interrupt()` and resuming from `POST /items/{id}/decision`.
+- **Provider-Agnostic LLM Client (`llm.py`):** Supports any OpenAI-compatible provider via `.env` (`groq`, `gemini`, `openrouter`, `ollama`, `openai`), with **Groq** (`openai/gpt-oss-120b`) configured by default and zero-cost `fastembed` (`BAAI/bge-small-en-v1.5`) embeddings.
+- **Per-Discrepancy Durable HITL Workflow (`graph.py`):**
+  - Rule-based Supervisor + read-only `Investigator` (classifies from raw invoice fields, GSTIN checks, vendor history, and `similar_invoices` — no `discrepancy_type` shortcut; records real token usage and `used_fallback` badge), `Policy (RAG)` (`CitedPassage`), and `Communicator` (Pydantic `EmailDraft` with `subject` and `body`, never auto-sent).
+  - Pauses at `human_review` via LangGraph `interrupt()` backed by a startup `ConnectionPool` + `PostgresSaver` (`autocommit=True`, `prepare_threshold=0`, `row_factory=dict_row`) using stable `thread_id = item-{id}`. Resuming via `POST /items/{id}/decision` inspects `graph.get_state(config)` and returns `409` if nothing is pending.
 - **Reconciliation Assistant (`chat_graph.py`, `routers/assistant.py`):**
-  - **Two Modes:** `Client Data & SOPs` (reconciliation stats, vendor filing status, client SOPs) vs `GST Rules & Regulations` (public GST rules/circulars only), selectable beside **Send**.
-  - **Guardrails:** Rejects numbers, greetings, and random gibberish without fake suggestions; blocks abusive/offensive prompts; attaches `Related items` links only when matched to the query.
-  - **Persistent History & Retention:** Saves sessions and messages per `(tenant_id, user_id)` in PostgreSQL, restores active chat on page refresh, supports single-chat deletion via a native `<dialog>` confirmation modal, and auto-purges chats on a configurable schedule (`7`, `30` [default 1 month], `90`, `365` days, or `Never`).
+  - **Two Modes:** `Client Data & SOPs` vs `GST Rules & Regulations`, querying `pgvector` asynchronously per mode.
+  - **Guardrails & History:** Rejects gibberish/greetings, blocks offensive prompts, attaches `Related items` only when matched, persists sessions/messages per `(tenant_id, user_id)` in PostgreSQL, and supports configurable auto-delete retention (`7`, `30`, `90`, `365` days, or `Never`).
 
 ### 4. Web App (`apps/web`)
-- Next.js 15 (App Router), TypeScript, Tailwind CSS v4 (full Light/Dark theme support), TanStack Table, and Recharts.
-- **Screens:** Login & Demo Personas (`/login`), Dashboard (`/`), Upload Wizard (`/upload`), Review Queue with keyboard `j`/`k`/`Enter` navigation & bulk approve (`/review`), Invoice Detail with side-by-side diff highlighting & SSE AI panel (`/items/[id]`), Needs Review (`/needs-review`), Vendor Compliance (`/vendors`), Assistant (`/assistant`), Knowledge Base (`/knowledge`), and Excel/PDF Reports (`/reports`).
+- Next.js 15 (App Router), TypeScript, Tailwind CSS v4 (Light/Dark theme), TanStack Table, and Recharts across 12 routes (`/`, `/login`, `/upload`, `/review`, `/items/[id]`, `/needs-review`, `/vendors`, `/assistant`, `/knowledge`, `/reports`).
 
 ---
 
 ## Architecture
 
-**Flow:** `Upload -> Normalize -> Match -> Flag -> Explain (AI) -> Approve -> Export`
+```mermaid
+flowchart LR
+  UI["Next.js 15 Web UI"] --> API["FastAPI API + SSE"]
+  API --> Redis["Redis (RQ Queue + Rate Limit)"]
+  Redis --> Worker["RQ Worker (Upload & Recon)"]
+  API --> PG["PostgreSQL 16 + pgvector (HNSW 384-d) + PostgresSaver"]
+  Worker --> PG
+  API --> LG["LangGraph HITL Agents (Investigate -> Policy RAG -> Draft Email -> Interrupt)"]
+  LG --> PG
+  LG --> LLM["OpenAI-Compatible LLM (Groq / OpenAI / Ollama)"]
+```
 
-- **Services in `docker-compose.yml`:**
-  - `web`: Next.js frontend (`http://localhost:3000`)
-  - `api`: FastAPI + SSE server (`http://localhost:8000`, Swagger at `/docs`)
-  - `worker`: RQ background worker (`app.worker`)
-  - `db`: PostgreSQL 16 + `pgvector` (`localhost:5432`)
-  - `redis`: Redis 7 (`localhost:6379`)
-  - `adminer`: Browser DB viewer (`http://localhost:8080`)
+- **Services in `docker-compose.yml`:** `web` (`:3000`), `api` (`:8000`), `worker` (`app.worker`), `db` (`pgvector/pgvector:pg16`, `:5432`), `redis` (`redis:7-alpine`, `:6379`), `adminer` (`:8080`).
 
 ---
 
 ## Quick Start (Docker Compose)
 
-1. Copy environment variables and add your free Groq API key (optional — deterministic fallback works even without a key):
+1. Copy environment variables and optionally add a Groq API key (`https://console.groq.com/keys`):
    ```bash
    cp .env.example .env
-   ```
-   Example Groq settings in `.env`:
-   ```dotenv
-   LLM_PROVIDER=groq
-   LLM_API_KEY=gsk_your_key_here
-   LLM_BASE_URL=https://api.groq.com/openai/v1
-   LLM_MODEL=openai/gpt-oss-120b
-   EMBEDDING_PROVIDER=local
    ```
 2. Start all services:
    ```bash
    docker compose up --build
    ```
-3. Open the app:
-   - **Web UI:** `http://localhost:3000`
-   - **API Docs:** `http://localhost:8000/docs`
-   - **Adminer DB UI:** `http://localhost:8080` (`System: PostgreSQL`, `Server: db`, `User: postgres`, `Password: postgres`, `DB: gst_recon`)
+3. Open **Web UI** (`http://localhost:3000`), **API Docs** (`http://localhost:8000/docs`), or **Adminer** (`http://localhost:8080`).
 
 ### Demo Accounts (Password: `demo1234`)
-- `meera@apextrading.in` — **Accountant** (uploads, AI analysis, decisions, SOP upload)
+- `meera@apextrading.in` — **Accountant** (uploads, AI analysis, decisions, SOP upload, carry-forward, IMS actions)
 - `shah@apextrading.in` — **Viewer** (read-only dashboards, reports, assistant)
 - `admin@apextrading.in` — **Admin** (full access including deleting client SOPs)
-
-### Day-to-Day Docker Workflow
-- **Frontend edits (`apps/web/src/**`)**: Hot-reload automatically (`npm run dev`).
-- **Backend edits (`apps/api/**`)**: Run `docker compose restart api worker`.
-- **`.env` edits**: Run `docker compose up -d`.
-- **`requirements.txt` / `package.json` / `Dockerfile` edits**: Run `docker compose up --build`.
 
 ---
 
 ## Local Development, Synthetic Data & Evaluations
 
-### Backend Tests
+### Migrations, KB Indexing & Backend Tests
 ```bash
-python3 -m venv .venv
+/opt/homebrew/bin/python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r apps/api/requirements.txt
-PYTHONPATH=apps/api:. pytest apps/api/tests -v
+
+cd apps/api && alembic -c app/db/alembic.ini upgrade head && cd ../..
+PYTHONPATH=apps/api:. pytest apps/api/tests -v --cov=apps/api/app --cov-report=term-missing
 ```
 
-### Synthetic Data & Eval Scripts
+### Synthetic Data & Honest Eval Scripts
 ```bash
-PYTHONPATH=apps/api:. python -m data_gen.generate --out data_gen/output
-PYTHONPATH=apps/api:. python -m evals.matcher_eval --min-f1 0.97
-PYTHONPATH=apps/api:. python -m evals.rag_eval --min-hit-rate 0.90
-PYTHONPATH=apps/api:. python -m evals.agent_eval --min-accuracy 0.85
+PYTHONPATH=apps/api:. python -m data_gen.generate --out data_gen/output --seed 2026 --noise-level 0.25
+PYTHONPATH=apps/api:. python -m evals.matcher_eval --min-f1 0.90
+PYTHONPATH=apps/api:. python -m evals.rag_eval --mode fallback --min-hit-rate 0.85
+PYTHONPATH=apps/api:. python -m evals.agent_eval --mode fallback --min-accuracy 0.80
+PYTHONPATH=apps/api:. python -m evals.agent_eval --mode llm --limit 20 --delay 2.5
+PYTHONPATH=apps/api:. python -m evals.report
 ```
 
 ### Frontend Checks
@@ -115,67 +108,38 @@ npm run build
 
 ## Measured Evaluation Results
 
-Latest verified local runs:
-
+<!-- EVAL_RESULTS_START -->
 | Suite | Scope | Target | Measured Result |
 | :--- | :--- | :--- | :--- |
-| **Unit Tests** (`pytest apps/api/tests`) | GSTIN, normalizers, 6-stage matcher, RAG isolation, AI/chat guardrails | All passing | **21 / 21 passed** |
-| **Matcher Eval** (`evals/matcher_eval.py`) | 1,530 labelled items across 8 injected error types | `F1 >= 0.97` | **Precision 1.0000, Recall 1.0000, F1 1.0000** |
-| **RAG Eval** (`evals/rag_eval.py`) | 30 GST rules & client SOP questions | `Hit-rate@4 >= 0.90` | **Hit-rate@4 1.0000 (30/30), Faithfulness 1.0000** |
-| **Agent Eval** (`evals/agent_eval.py`) | 80 flagged discrepancies *(deterministic offline baseline)* | `Accuracy >= 0.85`, `Schema >= 0.99` | **Accuracy 1.0000, Schema 1.0000, Avg 18.22 ms** |
-| **Frontend Build** (`apps/web`) | TypeScript, Next.js lint & production build | Clean build | **12 / 12 routes compiled** |
+| **Matcher Eval** (`evals/matcher_eval.py`) | 1574 items (seed=2026, noise=0.25) | `F1 >= 0.90` | **P 0.9492, R 0.9492, F1 0.9492** (Hard cases: 0.5062) |
+| **RAG Retrieval** (`evals/rag_eval.py` via pgvector) | 30 in-corpus (12 paraphrases) + 10 out-of-corpus | `Hit@4 >= 0.85` | **Hit@4 0.9000, MRR 0.8833, Paraphrase 0.7500, OOC Refusal 0.7000** |
+| **RAG Generation** (`evals/rag_eval.py`, `llm`) | Citation grounding & OOC refusal | Grounded citations | **Citation Grounding 0.9000, OOC Refusal 1.0000** |
+| **Agent Eval (Fallback)** (`evals/agent_eval.py`) | 80 items (seed=2026, noise=0.25, no `discrepancy_type` hint) | `Acc >= 0.80`, `Schema >= 0.99` | **Acc 1.0000, Schema 1.0000, Fallback 80/80, Avg 40.35 ms** |
+| **Agent Eval (Live LLM)** (`evals/agent_eval.py`) | 8 items (seed=2026, noise=0.25, no `discrepancy_type` hint) | `Acc >= 0.80`, `Fallback = 0` | **Acc 1.0000, Schema 1.0000, Fallback 0/8, Avg 1674.15 ms, 1518.2 tok/item** |
 
 <details>
-<summary>Matcher Eval Per-Class Breakdown (1,530 labelled items)</summary>
+<summary>Matcher Eval Per-Class Breakdown (1574 items, seed=2026, noise=0.25)</summary>
 
 | Class | Precision | Recall | F1 | Support |
 | :--- | :---: | :---: | :---: | :---: |
-| `matched` | 1.000 | 1.000 | 1.000 | 1155 |
-| `candidate_match` | 1.000 | 1.000 | 1.000 | 75 |
-| `missing_in_2b` | 1.000 | 1.000 | 1.000 | 75 |
-| `matched_with_tolerance` | 1.000 | 1.000 | 1.000 | 60 |
-| `probable_gstin_typo` | 1.000 | 1.000 | 1.000 | 45 |
-| `tax_split_mismatch` | 1.000 | 1.000 | 1.000 | 45 |
+| `candidate_match` | 0.827 | 1.000 | 0.905 | 105 |
 | `duplicate` | 1.000 | 1.000 | 1.000 | 30 |
+| `matched` | 1.000 | 1.000 | 1.000 | 1059 |
+| `matched_with_tolerance` | 1.000 | 0.732 | 0.845 | 82 |
+| `missing_in_2b` | 1.000 | 0.849 | 0.918 | 119 |
+| `missing_in_books` | 1.000 | 0.513 | 0.679 | 37 |
 | `period_mismatch` | 1.000 | 1.000 | 1.000 | 30 |
-| `missing_in_books` | 1.000 | 1.000 | 1.000 | 15 |
+| `probable_gstin_typo` | 1.000 | 0.672 | 0.804 | 67 |
+| `tax_split_mismatch` | 1.000 | 1.000 | 1.000 | 45 |
 
 </details>
+
+> **Limitations:** All invoice matching and agent evaluations run on synthetic datasets (development seed `42`, held-out evaluation seed `2026`, `noise_level=0.25`) rather than production taxpayer filings. Combined errors (e.g., simultaneous GSTIN typo and invoice number variation, or amounts just over the Rs 5.00 tolerance) can require human confirmation in **Needs Review**, and GST-adjacent out-of-corpus queries can pass cosine retrieval before being refused during generation.
+<!-- EVAL_RESULTS_END -->
 
 ---
 
 ## Production Deployment Notes
 - **Frontend (`apps/web`)**: Deploy on **Vercel** with `NEXT_PUBLIC_API_URL` pointing to your API origin.
-- **Database & Cache**: Use managed PostgreSQL with `pgvector` (**Supabase** or **Neon**) and managed Redis (**Upstash**, **Render**, or **Railway**). Set `DATABASE_URL` (`postgresql+asyncpg://...?ssl=require`), `SYNC_DATABASE_URL` (`postgresql+psycopg://...?sslmode=require`), and `ENVIRONMENT=production`.
-- **Migrations**: Run Alembic before booting the API in production:
-  ```bash
-  PYTHONPATH=apps/api:. alembic -c apps/api/app/db/alembic.ini upgrade head
-  ```
-
----
-
-## Project Structure
-
-```text
-gst-recon/
-├── apps/
-│   ├── web/                       # Next.js 15 App Router UI
-│   │   └── src/
-│   │       ├── app/               # Dashboard, login, upload, review, items/[id], needs-review, vendors, assistant, knowledge, reports
-│   │       ├── components/        # AppShell, StatusChip, RoleNotice
-│   │       ├── hooks/             # useAuth context
-│   │       └── lib/               # API fetch client & TypeScript types
-│   └── api/
-│       ├── app/
-│       │   ├── core/              # Config, JWT/RBAC auth, TenantContext, AI rate limiter
-│       │   ├── db/                # SQLAlchemy models, Alembic migrations (0001, 0002), demo seeder
-│       │   ├── ingestion/         # GSTIN mod-36 validator, normalizers, CSV/XLSX/GSTR-2B parsers
-│       │   ├── matching/          # 6-stage deterministic matcher & ITC risk scoring
-│       │   ├── ai/                # Universal LLM factory, LangGraph workflows, agents, read-only tools, hybrid RAG
-│       │   └── routers/           # Auth, templates, uploads, reconciliations/export, items/SSE, vendors, assistant/history, knowledge
-│       └── tests/                 # 21 pytest unit tests
-├── data_gen/                      # Synthetic invoice generator + seed GST rules, demo SOP & 30 RAG eval questions
-├── evals/                         # Matcher, RAG, and agent evaluation harnesses
-├── docker-compose.yml
-└── .github/workflows/ci.yml
-```
+- **Database & Cache**: Use managed PostgreSQL with `pgvector` (**Supabase** or **Neon**) and managed Redis (**Upstash**, **Render**, or **Railway**). Set `DATABASE_URL`, `SYNC_DATABASE_URL`, `REDIS_URL`, `ENVIRONMENT=production`, and a random 32+ char `JWT_SECRET_KEY`.
+- **Migrations**: Run `PYTHONPATH=apps/api:. alembic -c apps/api/app/db/alembic.ini upgrade head` before booting `api` and `worker`.

@@ -1,12 +1,16 @@
 import json
 import re
-from typing import Any
+from typing import Any, Optional
 
 from langgraph.graph import END, START, StateGraph
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from app.ai.llm import get_chat_llm
-from app.ai.schemas import ChatGraphState
+from app.ai.schemas import ChatGraphState, CitedPassage
 from app.ai.tools.read_tools import (
+    asearch_client_sop,
+    asearch_gst_rules,
     get_reconciliation_stats,
     list_vendors_by_status,
     search_client_sop,
@@ -387,52 +391,16 @@ def _select_relevant_discrepancy_ids(
     return []
 
 
-def route_and_answer(state: ChatGraphState, context_data: dict[str, Any] | None = None) -> dict[str, Any]:
-    """
-    Assistant chat graph node using fixed parameterized tools, mode-isolated RAG, and configured LLM.
-    Short/vague inputs return targeted suggested questions; abusive inputs are refused.
-    """
-    question = (state.get("question") or "").strip()
-    mode = state.get("mode") or "client_sop"
-    tenant_id = int(state.get("tenant_id") or 1)
-    history = state.get("history") or []
-    data = context_data or {}
-
+def _finalize_chat_response(
+    *,
+    question: str,
+    mode: str,
+    valid_hits: list[dict[str, Any]],
+    history: list[dict[str, str]],
+    data: dict[str, Any],
+) -> dict[str, Any]:
     tool_calls: list[dict[str, Any]] = []
     citations: list[dict[str, Any]] = []
-
-    if is_abusive_input(question):
-        return {
-            "answer": (
-                "## Please Keep Questions Respectful\n"
-                "I cannot answer questions containing abusive or offensive language. "
-                "Please rephrase your GST reconciliation question respectfully."
-            ),
-            "tool_calls": [],
-            "citations": [],
-            "suggested_questions": [],
-            "referenced_discrepancy_ids": [],
-        }
-
-    if _is_invalid_or_gibberish(question):
-        return {
-            "answer": (
-                "## Please Enter a Valid Question\n"
-                "Your input doesn't look like a valid GST reconciliation question or topic. "
-                "Please ask a specific question about suppliers, ITC at risk, client SOPs, or GST rules."
-            ),
-            "tool_calls": [],
-            "citations": [],
-            "suggested_questions": [],
-            "referenced_discrepancy_ids": [],
-        }
-
-    if mode == "gst_rules":
-        gst_hits = search_gst_rules(question, chunks=data.get("kb_chunks"), min_score=0.12)
-        valid_hits = [h for h in gst_hits if h.get("status") != "not found in the knowledge base"]
-    else:
-        sop_hits = search_client_sop(question, tenant_id=tenant_id, chunks=data.get("kb_chunks"), min_score=0.12)
-        valid_hits = [h for h in sop_hits if h.get("status") != "not found in the knowledge base"]
 
     if _is_ambiguous_query(question):
         suggestions = _build_related_questions(question, mode, valid_hits)
@@ -461,9 +429,11 @@ def route_and_answer(state: ChatGraphState, context_data: dict[str, Any] | None 
             "referenced_discrepancy_ids": [],
         }
 
+    structured_citations = [CitedPassage(**h).model_dump() for h in valid_hits[:3]]
+
     if mode == "gst_rules":
         tool_calls.append({"tool": "search_gst_rules", "hits": len(valid_hits)})
-        citations.extend(valid_hits[:3])
+        citations.extend(structured_citations)
         llm_answer = _synthesize_with_llm(
             question=question,
             mode="gst_rules",
@@ -496,7 +466,7 @@ def route_and_answer(state: ChatGraphState, context_data: dict[str, Any] | None 
     tool_calls.append({"tool": "list_vendors_by_status", "count": len(vendors)})
 
     tool_calls.append({"tool": "search_client_sop", "hits": len(valid_hits)})
-    citations.extend(valid_hits[:3])
+    citations.extend(structured_citations)
 
     llm_answer = _synthesize_with_llm(
         question=question,
@@ -533,6 +503,102 @@ def route_and_answer(state: ChatGraphState, context_data: dict[str, Any] | None 
     }
 
 
+def _guardrail_precheck(question: str) -> Optional[dict[str, Any]]:
+    if is_abusive_input(question):
+        return {
+            "answer": (
+                "## Please Keep Questions Respectful\n"
+                "I cannot answer questions containing abusive or offensive language. "
+                "Please rephrase your GST reconciliation question respectfully."
+            ),
+            "tool_calls": [],
+            "citations": [],
+            "suggested_questions": [],
+            "referenced_discrepancy_ids": [],
+        }
+    if _is_invalid_or_gibberish(question):
+        return {
+            "answer": (
+                "## Please Enter a Valid Question\n"
+                "Your input doesn't look like a valid GST reconciliation question or topic. "
+                "Please ask a specific question about suppliers, ITC at risk, client SOPs, or GST rules."
+            ),
+            "tool_calls": [],
+            "citations": [],
+            "suggested_questions": [],
+            "referenced_discrepancy_ids": [],
+        }
+    return None
+
+
+def route_and_answer(
+    state: ChatGraphState,
+    context_data: dict[str, Any] | None = None,
+    sync_db: Optional[Session] = None,
+) -> dict[str, Any]:
+    """
+    Assistant chat graph node using fixed parameterized tools, pgvector mode-isolated RAG, and configured LLM.
+    Short/vague inputs return targeted suggested questions; abusive inputs are refused.
+    """
+    question = (state.get("question") or "").strip()
+    mode = state.get("mode") or "client_sop"
+    tenant_id = int(state.get("tenant_id") or 1)
+    history = state.get("history") or []
+    data = context_data or {}
+
+    blocked = _guardrail_precheck(question)
+    if blocked is not None:
+        return blocked
+
+    if mode == "gst_rules":
+        gst_hits = search_gst_rules(question, session=sync_db)
+        valid_hits = [h for h in gst_hits if h.get("status") != "not found in the knowledge base"]
+    else:
+        sop_hits = search_client_sop(question, tenant_id=tenant_id, session=sync_db)
+        valid_hits = [h for h in sop_hits if h.get("status") != "not found in the knowledge base"]
+
+    return _finalize_chat_response(
+        question=question,
+        mode=mode,
+        valid_hits=valid_hits,
+        history=history,
+        data=data,
+    )
+
+
+async def aroute_and_answer(
+    state: ChatGraphState,
+    *,
+    db: AsyncSession,
+    context_data: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Async chat node querying pgvector directly via AsyncSession."""
+    question = (state.get("question") or "").strip()
+    mode = state.get("mode") or "client_sop"
+    tenant_id = int(state.get("tenant_id") or 1)
+    history = state.get("history") or []
+    data = context_data or {}
+
+    blocked = _guardrail_precheck(question)
+    if blocked is not None:
+        return blocked
+
+    if mode == "gst_rules":
+        gst_hits = await asearch_gst_rules(db, question)
+        valid_hits = [h for h in gst_hits if h.get("status") != "not found in the knowledge base"]
+    else:
+        sop_hits = await asearch_client_sop(db, question, tenant_id=tenant_id)
+        valid_hits = [h for h in sop_hits if h.get("status") != "not found in the knowledge base"]
+
+    return _finalize_chat_response(
+        question=question,
+        mode=mode,
+        valid_hits=valid_hits,
+        history=history,
+        data=data,
+    )
+
+
 def run_chat_query(
     *,
     tenant_id: int,
@@ -541,13 +607,43 @@ def run_chat_query(
     mode: str = "client_sop",
     history: list[dict[str, str]] | None = None,
     context_data: dict[str, Any] | None = None,
+    sync_db: Optional[Session] = None,
 ) -> dict[str, Any]:
     graph = StateGraph(ChatGraphState)
-    graph.add_node("answer_node", lambda s: route_and_answer(s, context_data=context_data))
+    graph.add_node("answer_node", lambda s: route_and_answer(s, context_data=context_data, sync_db=sync_db))
     graph.add_edge(START, "answer_node")
     graph.add_edge("answer_node", END)
     app = graph.compile()
     return app.invoke(
+        {
+            "tenant_id": tenant_id,
+            "period": period,
+            "question": question,
+            "mode": mode,
+            "history": history or [],
+        }
+    )
+
+
+async def arun_chat_query(
+    *,
+    db: AsyncSession,
+    tenant_id: int,
+    period: str,
+    question: str,
+    mode: str = "client_sop",
+    history: list[dict[str, str]] | None = None,
+    context_data: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    async def _node(s: ChatGraphState) -> dict[str, Any]:
+        return await aroute_and_answer(s, db=db, context_data=context_data)
+
+    graph = StateGraph(ChatGraphState)
+    graph.add_node("answer_node", _node)
+    graph.add_edge(START, "answer_node")
+    graph.add_edge("answer_node", END)
+    app = graph.compile()
+    return await app.ainvoke(
         {
             "tenant_id": tenant_id,
             "period": period,
