@@ -101,17 +101,29 @@ def find_similar_invoices(evidence: dict[str, Any]) -> list[dict[str, Any]]:
     return list(evidence.get("similar_invoices") or [])[:5]
 
 
-def search_gst_rules(query: str, chunks: Optional[list[ChunkPayload]] = None) -> list[dict[str, Any]]:
+def _clean_chunk_body(text: str, section: str) -> str:
+    """Strip duplicated section heading prefix without truncating mid-sentence."""
+    lines = text.splitlines()
+    if lines and lines[0].strip() == section.strip():
+        return "\n".join(lines[1:]).strip()
+    return text.strip()
+
+
+def search_gst_rules(
+    query: str,
+    chunks: Optional[list[ChunkPayload]] = None,
+    min_score: Optional[float] = None,
+) -> list[dict[str, Any]]:
     """Read-only RAG tool: search shared public GST material (tenant_id is None)."""
     corpus = [c for c in (chunks or load_seed_chunks()) if c.tenant_id is None]
-    hits = hybrid_search_chunks(query, corpus, tenant_id=None, top_k=4)
+    hits = hybrid_search_chunks(query, corpus, tenant_id=None, top_k=4, min_score=min_score)
     if not hits:
         return [{"status": "not found in the knowledge base"}]
     return [
         {
             "source": h.source,
             "section": h.section,
-            "excerpt": h.text[:400],
+            "excerpt": _clean_chunk_body(h.text, h.section),
             "score": h.score,
             "url": h.url,
         }
@@ -123,17 +135,18 @@ def search_client_sop(
     query: str,
     tenant_id: int,
     chunks: Optional[list[ChunkPayload]] = None,
+    min_score: Optional[float] = None,
 ) -> list[dict[str, Any]]:
     """Read-only RAG tool: search tenant-specific SOP chunks only."""
     corpus = [c for c in (chunks or load_seed_chunks(tenant_id)) if c.tenant_id == tenant_id]
-    hits = hybrid_search_chunks(query, corpus, tenant_id=tenant_id, top_k=4)
+    hits = hybrid_search_chunks(query, corpus, tenant_id=tenant_id, top_k=4, min_score=min_score)
     if not hits:
         return [{"status": "not found in the knowledge base"}]
     return [
         {
             "source": h.source,
             "section": h.section,
-            "excerpt": h.text[:400],
+            "excerpt": _clean_chunk_body(h.text, h.section),
             "score": h.score,
         }
         for h in hits

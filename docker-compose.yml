@@ -88,5 +88,16 @@ services:
     volumes:
       - ./apps/web/src:/app/src
 
+  adminer:
+    image: adminer:4
+    container_name: gst_recon_db_ui
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   pgdata:

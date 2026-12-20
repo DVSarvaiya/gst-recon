@@ -3,13 +3,17 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import React, { useCallback, useEffect, useState } from "react";
+import { RoleNotice } from "@/components/RoleNotice";
 import { StatusChip } from "@/components/StatusChip";
+import { useAuth } from "@/hooks/useAuth";
 import { apiFetch, getApiBaseUrl, getStoredToken } from "@/lib/api";
 import { DiagnosisPayload, ItemDetail } from "@/lib/types";
 
 export default function InvoiceDetailPage() {
   const params = useParams<{ id: string }>();
   const itemId = params.id;
+  const { user } = useAuth();
+  const isViewer = user?.role === "viewer";
 
   const [item, setItem] = useState<ItemDetail | null>(null);
   const [streaming, setStreaming] = useState(false);
@@ -44,7 +48,15 @@ export default function InvoiceDetailPage() {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok || !res.body) {
-        throw new Error(`Analyze failed (${res.status})`);
+        const errText = await res.text();
+        let detail = `Analyze failed (${res.status})`;
+        try {
+          const parsed = JSON.parse(errText) as { detail?: string };
+          if (parsed?.detail) detail = parsed.detail;
+        } catch {
+          if (errText) detail = errText;
+        }
+        throw new Error(detail);
       }
 
       const reader = res.body.getReader();
@@ -89,12 +101,16 @@ export default function InvoiceDetailPage() {
   };
 
   const submitDecision = async (action: "approve" | "edit" | "reject") => {
-    await apiFetch(`/items/${itemId}/decision`, {
-      method: "POST",
-      body: JSON.stringify({ action, final_text: emailDraft }),
-    });
-    setActionStatus(`Decision saved: ${action}`);
-    await loadItem();
+    try {
+      await apiFetch(`/items/${itemId}/decision`, {
+        method: "POST",
+        body: JSON.stringify({ action, final_text: emailDraft }),
+      });
+      setActionStatus(`Decision saved: ${action}`);
+      await loadItem();
+    } catch (err) {
+      setActionStatus(err instanceof Error ? err.message : "Failed to save decision");
+    }
   };
 
   if (!item) {
@@ -104,9 +120,19 @@ export default function InvoiceDetailPage() {
   const b = item.book_invoice;
   const g = item.gstr2b_invoice;
 
+  const isInvFormatOnly =
+    Boolean(b?.inv_no_raw && g?.inv_no_raw) &&
+    b?.inv_no_raw !== g?.inv_no_raw &&
+    (b?.inv_no_norm === g?.inv_no_norm || item.type === "invoice_format");
+
   const comparisonRows = [
     { label: "Supplier GSTIN", book: b?.supplier_gstin, g2b: g?.supplier_gstin, kind: "value" },
-    { label: "Invoice No.", book: b?.inv_no_raw, g2b: g?.inv_no_raw, kind: "format" },
+    {
+      label: "Invoice No.",
+      book: b?.inv_no_raw,
+      g2b: g?.inv_no_raw,
+      kind: isInvFormatOnly ? "format" : "value",
+    },
     { label: "Invoice Date", book: b?.inv_date, g2b: g?.inv_date, kind: "value" },
     { label: "Taxable Value", book: b?.taxable, g2b: g?.taxable, kind: "value" },
     { label: "IGST", book: b?.igst, g2b: g?.igst, kind: "value" },
@@ -135,6 +161,8 @@ export default function InvoiceDetailPage() {
           <StatusChip value={item.state} />
         </div>
       </div>
+
+      <RoleNotice actionLabel="Running AI analysis and approving/editing/rejecting decisions" />
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Left: Side-by-side comparison + Activity */}
@@ -217,7 +245,8 @@ export default function InvoiceDetailPage() {
             <button
               type="button"
               onClick={() => void runAnalysis()}
-              disabled={streaming}
+              disabled={streaming || isViewer}
+              title={isViewer ? "Only Accountant or Admin can run AI analysis" : undefined}
               className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
               {streaming ? "Streaming..." : diagnosis ? "Re-run Analysis" : "Run AI Analysis"}
@@ -282,9 +311,10 @@ export default function InvoiceDetailPage() {
             <textarea
               id="email-draft"
               rows={6}
+              disabled={isViewer}
               value={emailDraft}
               onChange={(e) => setEmailDraft(e.target.value)}
-              className="mt-1.5 w-full rounded-md border p-3 text-sm sm:text-[15px] font-mono"
+              className="mt-1.5 w-full rounded-md border p-3 text-sm sm:text-[15px] font-mono disabled:opacity-60"
               style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-page)" }}
             />
           </div>
@@ -292,22 +322,25 @@ export default function InvoiceDetailPage() {
           <div className="flex flex-wrap gap-2.5">
             <button
               type="button"
+              disabled={isViewer}
               onClick={() => void submitDecision("approve")}
-              className="rounded-md bg-emerald-700 px-4 py-2 text-sm sm:text-base font-semibold text-white hover:bg-emerald-800"
+              className="rounded-md bg-emerald-700 px-4 py-2 text-sm sm:text-base font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
             >
               Approve
             </button>
             <button
               type="button"
+              disabled={isViewer}
               onClick={() => void submitDecision("edit")}
-              className="rounded-md bg-amber-600 px-4 py-2 text-sm sm:text-base font-semibold text-white hover:bg-amber-700"
+              className="rounded-md bg-amber-600 px-4 py-2 text-sm sm:text-base font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
             >
               Save Edited Draft
             </button>
             <button
               type="button"
+              disabled={isViewer}
               onClick={() => void submitDecision("reject")}
-              className="rounded-md border border-rose-500 px-4 py-2 text-sm sm:text-base font-semibold text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40"
+              className="rounded-md border border-rose-500 px-4 py-2 text-sm sm:text-base font-semibold text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40 disabled:opacity-50"
             >
               Reject
             </button>

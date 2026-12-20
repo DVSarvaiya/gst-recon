@@ -1,11 +1,15 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { RoleNotice } from "@/components/RoleNotice";
 import { StatusChip } from "@/components/StatusChip";
+import { useAuth } from "@/hooks/useAuth";
 import { apiFetch } from "@/lib/api";
 import { DiscrepancyItem } from "@/lib/types";
 
 export default function NeedsReviewPage() {
+  const { user } = useAuth();
+  const isViewer = user?.role === "viewer";
   const [reconId, setReconId] = useState<number | null>(null);
   const [items, setItems] = useState<DiscrepancyItem[]>([]);
   const [msg, setMsg] = useState("");
@@ -30,12 +34,16 @@ export default function NeedsReviewPage() {
 
   const confirmPair = async (matchId: number | null, confirmed: boolean) => {
     if (!matchId) return;
-    await apiFetch(`/matches/${matchId}/confirm`, {
-      method: "POST",
-      body: JSON.stringify({ confirmed }),
-    });
-    setMsg(confirmed ? "Candidate match confirmed." : "Candidate match rejected.");
-    if (reconId) await load(reconId);
+    try {
+      await apiFetch(`/matches/${matchId}/confirm`, {
+        method: "POST",
+        body: JSON.stringify({ confirmed }),
+      });
+      setMsg(confirmed ? "Candidate match confirmed." : "Candidate match rejected.");
+      if (reconId) await load(reconId);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "Failed to update match");
+    }
   };
 
   return (
@@ -46,6 +54,8 @@ export default function NeedsReviewPage() {
           Confirm or reject uncertain fuzzy pairings before AI diagnosis runs.
         </p>
       </div>
+
+      <RoleNotice actionLabel="Confirming or rejecting candidate matches" />
 
       {msg && (
         <div role="status" className="text-sm font-medium text-teal-700 dark:text-teal-300">
@@ -90,15 +100,17 @@ export default function NeedsReviewPage() {
               <div className="flex gap-2.5">
                 <button
                   type="button"
+                  disabled={isViewer}
                   onClick={() => void confirmPair(item.match_id, true)}
-                  className="rounded-md bg-emerald-700 px-3.5 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
+                  className="rounded-md bg-emerald-700 px-3.5 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
                 >
                   Confirm Match
                 </button>
                 <button
                   type="button"
+                  disabled={isViewer}
                   onClick={() => void confirmPair(item.match_id, false)}
-                  className="rounded-md border border-rose-500 px-3.5 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40"
+                  className="rounded-md border border-rose-500 px-3.5 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40 disabled:opacity-50"
                 >
                   Not a Match
                 </button>

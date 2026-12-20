@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
+import { RoleNotice } from "@/components/RoleNotice";
+import { useAuth } from "@/hooks/useAuth";
 import { apiFetch } from "@/lib/api";
 
 interface MappingTemplate {
@@ -15,6 +17,8 @@ interface MappingTemplate {
 
 export default function UploadWizardPage() {
   const router = useRouter();
+  const { user } = useAuth();
+  const isViewer = user?.role === "viewer";
   const [period, setPeriod] = useState("2026-10");
   const [templates, setTemplates] = useState<MappingTemplate[]>([]);
   const [templateId, setTemplateId] = useState<string>("");
@@ -88,6 +92,8 @@ export default function UploadWizardPage() {
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <h1 className="text-2xl sm:text-3xl font-bold">Upload Wizard</h1>
+
+      <RoleNotice actionLabel="Uploading files and starting reconciliations" />
 
       <form
         onSubmit={handleRun}
@@ -176,7 +182,7 @@ export default function UploadWizardPage() {
 
         <button
           type="submit"
-          disabled={running}
+          disabled={running || isViewer}
           className="rounded-md bg-teal-700 px-6 py-2.5 text-sm sm:text-base font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
         >
           {running ? "Parsing & Matching..." : "Upload & Run Reconciliation"}

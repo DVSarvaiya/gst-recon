@@ -2,6 +2,7 @@ from app.ai.agents.communicator import communicator_node
 from app.ai.agents.investigator import _parse_diagnosis_json, investigator_node
 from app.ai.agents.policy import policy_node
 from app.ai.agents.supervisor import route_after_investigate
+from app.ai.chat_graph import run_chat_query
 from app.ai.schemas import Diagnosis, RootCause
 from app.core.config import Settings
 
@@ -83,3 +84,49 @@ def test_provider_agnostic_llm_settings_and_json_fallback():
     parsed = _parse_diagnosis_json(raw)
     assert parsed.root_cause == RootCause.TAX_SPLIT
     assert parsed.confidence == 0.91
+
+
+def test_chat_graph_modes_isolation_and_no_truncation():
+    ctx = {
+        "summary": {"matched_exact": 100, "matched_tolerance": 5, "discrepancy_count": 10, "itc_at_risk": "25000.00"},
+        "vendors": [
+            {"gstin": "27AAACS1234F1Z5", "name": "Alpha Co", "filing_history": {"months_unfiled": 2}, "open_discrepancies": 2, "amount_at_risk": "10000.00"},
+            {"gstin": "24AAACS9999F1Z1", "name": "Beta Co", "filing_history": {"months_unfiled": 1}, "open_discrepancies": 1, "amount_at_risk": "2000.00"},
+        ],
+        "referenced_ids": [1, 2],
+    }
+
+    # Random words, numbers, greetings, and gibberish must ask for valid input with NO suggested questions
+    for bad_input in ("hello", "2", "1", "asdfghjk", "xyz123", "???"):
+        bad_res = run_chat_query(tenant_id=1, period="2026-10", question=bad_input, mode="client_sop", context_data=ctx)
+        assert bad_res["suggested_questions"] == []
+        assert "Valid" in bad_res["answer"] or "valid" in bad_res["answer"]
+
+    # Ambiguous valid domain keyword returns clickable related questions
+    ambig_res = run_chat_query(tenant_id=1, period="2026-10", question="months", mode="client_sop", context_data=ctx)
+    assert len(ambig_res["suggested_questions"]) >= 2
+    assert any("2" in q for q in ambig_res["suggested_questions"])
+
+    client_res = run_chat_query(
+        tenant_id=1,
+        period="2026-10",
+        question="Which suppliers have not filed for 2 months?",
+        mode="client_sop",
+        context_data=ctx,
+    )
+    assert "Alpha Co" in client_res["answer"]
+    assert "Beta Co" not in client_res["answer"]
+    assert "..." not in client_res["answer"]
+    assert all(t["tool"] != "search_gst_rules" for t in client_res["tool_calls"])
+
+    rules_res = run_chat_query(
+        tenant_id=1,
+        period="2026-10",
+        question="What does Rule 36(4) say about invoices missing in GSTR-2B?",
+        mode="gst_rules",
+        context_data=ctx,
+    )
+    assert "Rule 36(4)" in rules_res["answer"]
+    assert "Alpha Co" not in rules_res["answer"]
+    assert "..." not in rules_res["answer"]
+    assert rules_res["referenced_discrepancy_ids"] == []

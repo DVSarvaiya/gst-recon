@@ -1,6 +1,6 @@
 from decimal import Decimal
 import json
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
@@ -21,6 +21,7 @@ router = APIRouter(prefix="/assistant", tags=["assistant"])
 class ChatRequest(BaseModel):
     question: str
     period: Optional[str] = "2026-10"
+    mode: Literal["client_sop", "gst_rules"] = "client_sop"
 
 
 @router.post("/chat")
@@ -103,6 +104,7 @@ async def chat_sse(
             tenant_id=ctx.tenant_id,
             period=payload.period or "2026-10",
             question=payload.question,
+            mode=payload.mode,
             context_data=context_data,
         )
         for tc in result.get("tool_calls", []):
@@ -113,6 +115,7 @@ async def chat_sse(
                 {
                     "answer": result.get("answer", ""),
                     "citations": result.get("citations", []),
+                    "suggested_questions": result.get("suggested_questions", []),
                     "referenced_discrepancy_ids": result.get("referenced_discrepancy_ids", []),
                 }
             ),

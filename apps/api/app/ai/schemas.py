@@ -51,7 +51,9 @@ class ChatGraphState(TypedDict, total=False):
     tenant_id: int
     period: str
     question: str
+    mode: str  # client_sop | gst_rules
     tool_calls: list[dict[str, Any]]
     citations: list[dict[str, Any]]
     answer: str
+    suggested_questions: list[str]
     referenced_discrepancy_ids: list[int]

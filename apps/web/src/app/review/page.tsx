@@ -11,12 +11,16 @@ import {
   SortingState,
   useReactTable,
 } from "@tanstack/react-table";
+import { RoleNotice } from "@/components/RoleNotice";
 import { StatusChip } from "@/components/StatusChip";
+import { useAuth } from "@/hooks/useAuth";
 import { apiFetch } from "@/lib/api";
 import { DiscrepancyItem } from "@/lib/types";
 
 export default function ReviewQueuePage() {
   const router = useRouter();
+  const { user } = useAuth();
+  const isViewer = user?.role === "viewer";
   const [reconId, setReconId] = useState<number | null>(null);
   const [items, setItems] = useState<DiscrepancyItem[]>([]);
   const [typeFilter, setTypeFilter] = useState("");
@@ -74,13 +78,17 @@ export default function ReviewQueuePage() {
     const targetIds = chosenIds.length > 0 ? chosenIds : safeIds;
     if (targetIds.length === 0) return;
 
-    await apiFetch("/items/bulk-decision", {
-      method: "POST",
-      body: JSON.stringify({ item_ids: targetIds, action: "approve" }),
-    });
-    setStatusMsg(`Bulk approved ${targetIds.length} item(s).`);
-    setSelectedIds({});
-    if (reconId) await loadItems(reconId);
+    try {
+      await apiFetch("/items/bulk-decision", {
+        method: "POST",
+        body: JSON.stringify({ item_ids: targetIds, action: "approve" }),
+      });
+      setStatusMsg(`Bulk approved ${targetIds.length} item(s).`);
+      setSelectedIds({});
+      if (reconId) await loadItems(reconId);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Bulk approve failed");
+    }
   };
 
   const columns = useMemo<ColumnDef<DiscrepancyItem>[]>(
@@ -184,12 +192,15 @@ export default function ReviewQueuePage() {
 
         <button
           type="button"
+          disabled={isViewer}
           onClick={() => void bulkApproveSafe()}
-          className="rounded-md bg-teal-700 px-4 py-2.5 text-sm sm:text-base font-semibold text-white hover:bg-teal-800"
+          className="rounded-md bg-teal-700 px-4 py-2.5 text-sm sm:text-base font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
         >
           Bulk Approve Selected / Tolerance Matches
         </button>
       </div>
+
+      <RoleNotice actionLabel="Bulk approving items" />
 
       {statusMsg && (
         <div
