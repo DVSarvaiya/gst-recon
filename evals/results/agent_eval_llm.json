@@ -4,89 +4,89 @@
   "seed": 2026,
   "noise_level": 0.25,
   "target_total": 80,
-  "total": 41,
-  "cache_hits": 41,
-  "new_calls": 0,
-  "accuracy": 0.9268,
+  "total": 80,
+  "cache_hits": 61,
+  "new_calls": 19,
+  "accuracy": 0.9125,
   "schema_validity": 1.0,
   "fallback_count": 0,
-  "avg_latency_ms": 1709.98,
-  "avg_tokens": 1510.1,
+  "avg_latency_ms": 3264.68,
+  "avg_tokens": 1535.5,
   "per_class": {
     "duplicate": {
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "support": 6
+      "support": 10
     },
     "gstin_typo": {
-      "precision": 0.625,
+      "precision": 0.5882,
       "recall": 1.0,
-      "f1": 0.7692,
-      "support": 5
+      "f1": 0.7407,
+      "support": 10
     },
     "invoice_format": {
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "support": 5
+      "support": 10
     },
     "period_mismatch": {
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "support": 5
+      "support": 10
     },
     "rounding": {
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "support": 5
+      "support": 10
     },
     "supplier_not_filed": {
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "support": 5
+      "support": 10
     },
     "tax_split": {
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "support": 5
+      "support": 10
     },
     "unknown": {
       "precision": 1.0,
-      "recall": 0.4,
-      "f1": 0.5714,
-      "support": 5
+      "recall": 0.3,
+      "f1": 0.4615,
+      "support": 10
     }
   },
   "confusion": {
     "duplicate": {
-      "duplicate": 6
+      "duplicate": 10
     },
     "invoice_format": {
-      "invoice_format": 5
+      "invoice_format": 10
     },
     "supplier_not_filed": {
-      "supplier_not_filed": 5
+      "supplier_not_filed": 10
     },
     "unknown": {
-      "gstin_typo": 3,
-      "unknown": 2
+      "gstin_typo": 7,
+      "unknown": 3
     },
     "period_mismatch": {
-      "period_mismatch": 5
+      "period_mismatch": 10
     },
     "gstin_typo": {
-      "gstin_typo": 5
+      "gstin_typo": 10
     },
     "rounding": {
-      "rounding": 5
+      "rounding": 10
     },
     "tax_split": {
-      "tax_split": 5
+      "tax_split": 10
     }
   }
 }

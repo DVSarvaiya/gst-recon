@@ -50,9 +50,14 @@ def build_readme_eval_section(results_dir: Path) -> str:
     if agent_llm:
         model_label = agent_llm.get("model", "LLM")
         target_tot = agent_llm.get("target_total", agent_llm["total"])
+        count_label = (
+            f"{agent_llm['total']} items"
+            if agent_llm["total"] == target_tot
+            else f"{agent_llm['total']}/{target_tot} cached items"
+        )
         rows.append(
             f"| **Agent Eval (Live LLM: `{model_label}`)** (`evals/agent_eval.py`) | "
-            f"{agent_llm['total']}/{target_tot} cached items (seed={agent_llm['seed']}, noise={agent_llm['noise_level']}, no `discrepancy_type` hint) | "
+            f"{count_label} (seed={agent_llm['seed']}, noise={agent_llm['noise_level']}, no `discrepancy_type` hint) | "
             f"`Acc >= 0.80`, `Fallback = 0` | **Acc {agent_llm['accuracy']:.4f}, Schema {agent_llm['schema_validity']:.4f}, "
             f"Fallback {agent_llm['fallback_count']}/{agent_llm['total']}, Avg {agent_llm['avg_latency_ms']:.2f} ms, "
             f"{agent_llm['avg_tokens']} tok/item** |"
@@ -82,7 +87,7 @@ def build_readme_eval_section(results_dir: Path) -> str:
         "`data_gen/kb_seed/rag_test_questions.json`. Combined errors (simultaneous GSTIN typo and invoice format variation, or near-tolerance "
         "differences above Rs 5.00) surface as low-confidence **Needs Review** items requiring human confirmation, and GST-adjacent "
         "out-of-corpus queries can pass cosine retrieval before being refused during generation. Live LLM agent calls are persistently "
-        "cached per item in `evals/results/agent_llm_cache.json` so batches can accumulate toward the 80-item target across free-tier daily caps."
+        "cached per item in `evals/results/agent_llm_cache.json` across free-tier daily caps so all 80 held-out items complete without repeating calls."
     )
     return "\n".join(lines)
 

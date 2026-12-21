@@ -90,6 +90,7 @@ PYTHONPATH=apps/api:. pytest apps/api/tests -v --cov=apps/api/app --cov-report=t
 PYTHONPATH=apps/api:. python -m data_gen.generate --out data_gen/output --seed 2026 --noise-level 0.25
 PYTHONPATH=apps/api:. python -m evals.matcher_eval --seed 2026 --min-f1 0.90
 PYTHONPATH=apps/api:. python -m evals.rag_eval --split test --mode fallback --min-hit-rate 0.85
+PYTHONPATH=apps/api:. python -m evals.rag_eval --split test --mode llm --delay 9.0 --min-hit-rate 0.85
 PYTHONPATH=apps/api:. python -m evals.agent_eval --mode fallback --min-accuracy 0.80
 PYTHONPATH=apps/api:. python -m evals.agent_eval --mode llm --limit 80 --batch-size 20 --delay 13.5
 PYTHONPATH=apps/api:. python -m evals.agent_eval --mode llm --limit 80 --cached-only
@@ -114,9 +115,9 @@ npm run build
 | :--- | :--- | :--- | :--- |
 | **Matcher Eval** (`evals/matcher_eval.py`) | 1574 items (seed=2026, noise=0.25) | `F1 >= 0.90` | **P 1.0000, R 1.0000, F1 1.0000** (Hard cases: 1.0) |
 | **RAG Retrieval** (`evals/rag_eval.py`, `test` split via pgvector) | 18 in-corpus (9 paraphrases) + 6 out-of-corpus | `Hit@4 >= 0.85` | **Hit@4 0.9444, MRR 0.8796, Paraphrase 0.8889, OOC Refusal 0.8333** |
-| **RAG Generation** (`evals/rag_eval.py`, `fallback`) | Citation grounding & OOC refusal (`test` split) | Grounded citations | **Citation Grounding 1.0000, OOC Refusal 0.8333** |
+| **RAG Generation** (`evals/rag_eval.py`, `llm`) | Citation grounding & OOC refusal (`test` split) | Grounded citations | **Citation Grounding 0.9444, OOC Refusal 1.0000** |
 | **Agent Eval (Fallback)** (`evals/agent_eval.py`) | 80 items (seed=2026, noise=0.25, no `discrepancy_type` hint) | `Acc >= 0.80`, `Schema >= 0.99` | **Acc 1.0000, Schema 1.0000, Fallback 80/80, Avg 39.24 ms** |
-| **Agent Eval (Live LLM: `openai/gpt-oss-20b`)** (`evals/agent_eval.py`) | 41/80 cached items (seed=2026, noise=0.25, no `discrepancy_type` hint) | `Acc >= 0.80`, `Fallback = 0` | **Acc 0.9268, Schema 1.0000, Fallback 0/41, Avg 1709.98 ms, 1510.1 tok/item** |
+| **Agent Eval (Live LLM: `openai/gpt-oss-20b`)** (`evals/agent_eval.py`) | 80 items (seed=2026, noise=0.25, no `discrepancy_type` hint) | `Acc >= 0.80`, `Fallback = 0` | **Acc 0.9125, Schema 1.0000, Fallback 0/80, Avg 3264.68 ms, 1535.5 tok/item** |
 
 <details>
 <summary>Matcher Eval Per-Class Breakdown (1574 items, seed=2026, noise=0.25)</summary>
@@ -135,7 +136,7 @@ npm run build
 
 </details>
 
-> **Limitations:** All matching and agent evaluations run on synthetic datasets rather than production taxpayer filings, with strict dev/held-out separation: matcher logic was developed on `seed=42` and evaluated on held-out `seed=2026` (`noise_level=0.25`), while `RAG_MIN_SIMILARITY=0.50` was calibrated on `data_gen/kb_seed/rag_dev_questions.json` and evaluated on held-out `data_gen/kb_seed/rag_test_questions.json`. Combined errors (simultaneous GSTIN typo and invoice format variation, or near-tolerance differences above Rs 5.00) surface as low-confidence **Needs Review** items requiring human confirmation, and GST-adjacent out-of-corpus queries can pass cosine retrieval before being refused during generation. Live LLM agent calls are persistently cached per item in `evals/results/agent_llm_cache.json` so batches can accumulate toward the 80-item target across free-tier daily caps.
+> **Limitations:** All matching and agent evaluations run on synthetic datasets rather than production taxpayer filings, with strict dev/held-out separation: matcher logic was developed on `seed=42` and evaluated on held-out `seed=2026` (`noise_level=0.25`), while `RAG_MIN_SIMILARITY=0.50` was calibrated on `data_gen/kb_seed/rag_dev_questions.json` and evaluated on held-out `data_gen/kb_seed/rag_test_questions.json`. Combined errors (simultaneous GSTIN typo and invoice format variation, or near-tolerance differences above Rs 5.00) surface as low-confidence **Needs Review** items requiring human confirmation, and GST-adjacent out-of-corpus queries can pass cosine retrieval before being refused during generation. Live LLM agent calls are persistently cached per item in `evals/results/agent_llm_cache.json` across free-tier daily caps so all 80 held-out items complete without repeating calls.
 <!-- EVAL_RESULTS_END -->
 
 ---

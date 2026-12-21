@@ -833,5 +833,800 @@
         "[3] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
       ]
     }
+  },
+  "2026:0.25:openai/gpt-oss-20b:62:54": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "invoice_format",
+    "expected_root_cause": "invoice_format",
+    "pred_root_cause": "invoice_format",
+    "schema_valid": true,
+    "latency_ms": 3392.74,
+    "tokens": 1521,
+    "diagnosis": {
+      "root_cause": "invoice_format",
+      "confidence": 0.95,
+      "explanation": "The purchase register invoice number contains a trailing \u2018X\u2019 (AB/20260058X) while the GSTR\u20112B record omits it (AB/20260058). All other fields (GSTIN, date, taxable value, IGST, CGST, SGST, total) match exactly, indicating the discrepancy is purely in the invoice number format rather than a tax or period issue.",
+      "recommended_action": "Standardise the invoice numbering convention across the books and GSTR\u20112B submissions. Update the book entry to remove the trailing \u2018X\u2019 or adjust the GSTR\u20112B import to accept the \u2018X\u2019 suffix, ensuring consistent invoice identifiers.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 34 & Rule 46 \u2014 Invoice Numbering and Format Differences",
+        "[2] gst_rules.md \u2014 Rule 36(4) CGST Rules \u2014 ITC Restriction on Missing Invoices",
+        "[3] demo_client_sop.md \u2014 SOP-2: Reconciliation Tolerance & Auto-Approve Threshold"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:42:None": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "missing_in_2b",
+    "expected_root_cause": "supplier_not_filed",
+    "pred_root_cause": "supplier_not_filed",
+    "schema_valid": true,
+    "latency_ms": 8705.89,
+    "tokens": 1373,
+    "diagnosis": {
+      "root_cause": "supplier_not_filed",
+      "confidence": 0.95,
+      "explanation": "The invoice (SIM/26/20039) is missing from GSTR\u20112B for period 2026\u201110. The supplier\u2019s GSTIN (06LNMMH6322R1ZC) is valid, and the invoice format and tax fields match the purchase register. However, the vendor\u2019s filing history indicates two months of unfiled returns, including the October 2026 period. This explains why the invoice does not appear in GSTR\u20112B. No duplicate or other discrepancies were found.",
+      "recommended_action": "Confirm the vendor\u2019s filing status for October 2026, request them to file the pending return, and then reconcile the missing invoice. If the vendor remains non\u2011compliant, consider manual reconciliation or adjusting the books accordingly.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Rule 36(4) CGST Rules \u2014 ITC Restriction on Missing Invoices",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-1: Payment Hold for Non-Filing Suppliers",
+        "[4] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:None:287": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "missing_in_books",
+    "expected_root_cause": "unknown",
+    "pred_root_cause": "gstin_typo",
+    "schema_valid": true,
+    "latency_ms": 6236.74,
+    "tokens": 2421,
+    "diagnosis": {
+      "root_cause": "gstin_typo",
+      "confidence": 0.95,
+      "explanation": "The supplier GSTIN in the GSTR\u20112B invoice is \"07EUQGZ8222M5ZX\". Calculating the checksum for the first 14 characters yields a required checksum of 'M', but the actual last character is 'X', indicating a checksum mismatch. Additionally, the vendor record in the purchase register has an empty GSTIN. These facts point to a typo or incorrect entry of the GSTIN.",
+      "recommended_action": "Verify the correct GSTIN for SHAN ENTERPRISES LLP, update the purchase register entry with the accurate GSTIN, and re\u2011file the invoice if necessary.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 39 & GSTR-1 Amendment \u2014 Supplier GSTIN Typo",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-4: GSTIN Typo Verification",
+        "[4] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:293:270": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "period_mismatch",
+    "expected_root_cause": "period_mismatch",
+    "pred_root_cause": "period_mismatch",
+    "schema_valid": true,
+    "latency_ms": 1373.14,
+    "tokens": 1408,
+    "diagnosis": {
+      "root_cause": "period_mismatch",
+      "confidence": 0.95,
+      "explanation": "The purchase register entry for invoice SF6/26/1285 is dated 2026\u201108\u201130, while the corresponding GSTR\u20112B entry is dated 2026\u201110\u201101. The period field in the data is 2026\u201110, indicating that the invoice was recorded in the October return but the actual purchase occurred in August. This mismatch between the invoice date in the books and the date reflected in GSTR\u20112B is the root cause of the discrepancy.",
+      "recommended_action": "Verify the correct month for the invoice. If the purchase indeed occurred in August, adjust the GSTR\u20112B entry to reflect the August period or re\u2011file the return for the correct month. If the invoice was mistakenly recorded in the books, correct the purchase register date to match the GSTR\u20112B entry. Ensure that future entries are aligned with the actual transaction dates to avoid period mismatches.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 16(4) CGST Act \u2014 Period Mismatch & Time Limit",
+        "[2] gst_rules.md \u2014 Section 34 & Rule 46 \u2014 Invoice Numbering and Format Differences",
+        "[3] demo_client_sop.md \u2014 SOP-2: Reconciliation Tolerance & Auto-Approve Threshold"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:222:209": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "probable_gstin_typo",
+    "expected_root_cause": "gstin_typo",
+    "pred_root_cause": "gstin_typo",
+    "schema_valid": true,
+    "latency_ms": 18371.99,
+    "tokens": 1259,
+    "diagnosis": {
+      "root_cause": "gstin_typo",
+      "confidence": 0.95,
+      "explanation": "The GSTIN in the purchase register invoice (24OKDPY9922S9ZR) is invalid \u2013 the checksum character does not match the expected value (expected 'H', got 'R'). The GSTR\u20112B invoice lists a different GSTIN (24OKDPO9922S9ZR). This discrepancy indicates a typographical error in the GSTIN entered in the books, leading to the mismatch.",
+      "recommended_action": "Correct the GSTIN in the purchase register to the valid value, re\u2011validate the checksum, and resubmit the corrected invoice data. Verify the vendor\u2019s GSTIN against official records before finalizing the entry.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 39 & GSTR-1 Amendment \u2014 Supplier GSTIN Typo",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-4: GSTIN Typo Verification",
+        "[4] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:133:121": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "rounding",
+    "expected_root_cause": "rounding",
+    "pred_root_cause": "rounding",
+    "schema_valid": true,
+    "latency_ms": 14582.94,
+    "tokens": 1746,
+    "diagnosis": {
+      "root_cause": "rounding",
+      "confidence": 0.7,
+      "explanation": "The purchase register and GSTR\u20112B show identical supplier GSTIN, invoice number, date, taxable value and IGST amount. However, the total in the register (144595.64) exceeds the GSTR\u20112B total (144592.64) by 3.00. This discrepancy is most likely due to a rounding error in the register\u2019s total calculation, as all other fields match exactly.",
+      "recommended_action": "Re\u2011calculate the register total using the taxable value and IGST, ensuring proper rounding to two decimal places, and update the register to match the GSTR\u20112B amount.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Circular 183/15/2022-GST \u2014 Rounding & Minor Value Differences",
+        "[2] gst_rules.md \u2014 Section 34 & Rule 46 \u2014 Invoice Numbering and Format Differences",
+        "[3] demo_client_sop.md \u2014 SOP-2: Reconciliation Tolerance & Auto-Approve Threshold"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:119:110": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "tax_split_mismatch",
+    "expected_root_cause": "tax_split",
+    "pred_root_cause": "tax_split",
+    "schema_valid": true,
+    "latency_ms": 3728.01,
+    "tokens": 1511,
+    "diagnosis": {
+      "root_cause": "tax_split",
+      "confidence": 0.97,
+      "explanation": "The taxable amount and total amount are identical in both the purchase register and GSTR\u20112B, but the tax components differ: the register records CGST and SGST of 5,486.13 each (IGST 0), whereas GSTR\u20112B records IGST of 10,972.26 with no CGST/SGST. This indicates a tax split mismatch between the two records.",
+      "recommended_action": "Verify whether the transaction is intrastate or interstate and correct the tax split in the purchase register to match the GSTR\u20112B entry (or vice\u2011versa). Ensure the tax classification is consistent across all records before reconciling.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 10 & 12 IGST Act \u2014 Place of Supply & Tax Split (IGST vs CGST+SGST)",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-3: Tax Head Corrections (IGST vs CGST+SGST)"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:269:None": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "duplicate",
+    "expected_root_cause": "duplicate",
+    "pred_root_cause": "duplicate",
+    "schema_valid": true,
+    "latency_ms": 14251.43,
+    "tokens": 1330,
+    "diagnosis": {
+      "root_cause": "duplicate",
+      "confidence": 0.95,
+      "explanation": "The purchase register shows invoice SF3261262 (inv_no_norm \"SF3261262\") for supplier \"Karnik Exports\" in period 2026\u201110, but the corresponding GSTR\u20112B entry is missing. The similar_invoices list contains an entry with the same normalized invoice number (id\u00a0268), indicating that this invoice has already been recorded elsewhere in the GSTR\u20112B data. Vendor filing history shows no unfiled months and the GSTIN checksum is valid, ruling out filing or GSTIN issues. Therefore the most likely cause is a duplicate entry that was omitted from the GSTR\u20112B import.\n\nRecommended action: Verify the GSTR\u20112B file for a duplicate entry of SF3261262. If the invoice is already present, remove the duplicate from the purchase register or correct the import. If it is missing, re\u2011import the correct GSTR\u20112B record.\n",
+      "recommended_action": "Verify GSTR\u20112B for duplicate entry of SF3261262; if present, remove duplicate from register or correct import; if missing, re\u2011import correct record.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 17(5) & Duplicate Entries",
+        "[2] gst_rules.md \u2014 Section 39 & GSTR-1 Amendment \u2014 Supplier GSTIN Typo",
+        "[3] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:68:61": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "invoice_format",
+    "expected_root_cause": "invoice_format",
+    "pred_root_cause": "invoice_format",
+    "schema_valid": true,
+    "latency_ms": 2543.08,
+    "tokens": 1326,
+    "diagnosis": {
+      "root_cause": "invoice_format",
+      "confidence": 0.95,
+      "explanation": "The purchase register lists the invoice number as \"AB/20260065X\" (normalized to \"AB20260065X\"), while the GSTR\u20112B entry shows \"AB/20260065\" (normalized to \"AB20260065\"). The trailing \"X\" in the book entry is not present in the GSTR\u20112B record, causing a format mismatch between the two sources.",
+      "recommended_action": "Confirm the correct invoice number with the supplier and update either the purchase register or the GSTR\u20112B entry to match the official invoice number. Ensure future entries follow the same format to avoid similar mismatches.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 34 & Rule 46 \u2014 Invoice Numbering and Format Differences",
+        "[2] gst_rules.md \u2014 Rule 36(4) CGST Rules \u2014 ITC Restriction on Missing Invoices",
+        "[3] demo_client_sop.md \u2014 SOP-2: Reconciliation Tolerance & Auto-Approve Threshold"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:91:None": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "missing_in_2b",
+    "expected_root_cause": "supplier_not_filed",
+    "pred_root_cause": "supplier_not_filed",
+    "schema_valid": true,
+    "latency_ms": 1685.08,
+    "tokens": 1612,
+    "diagnosis": {
+      "root_cause": "supplier_not_filed",
+      "confidence": 0.92,
+      "explanation": "The invoice is present in the purchase register (book_invoice) but missing in GSTR\u20112B (gstr2b_invoice is null). The GSTIN checksum is valid, so the supplier\u2019s GSTIN is correct. However, the vendor\u2019s filing history shows that the supplier has not filed returns for the last two months, which explains why the invoice did not appear in GSTR\u20112B. No duplicate invoice exists (inv_no_norm differs from all similar invoices).",
+      "recommended_action": "Verify the vendor\u2019s filing status for the relevant period and request the vendor to file the pending returns. Once the returns are filed, the invoice should appear in GSTR\u20112B and can be reconciled. If the vendor remains non\u2011compliant, consider manual reconciliation or flagging the invoice for audit.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Rule 36(4) CGST Rules \u2014 ITC Restriction on Missing Invoices",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-1: Payment Hold for Non-Filing Suppliers",
+        "[4] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:None:332": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "missing_in_books",
+    "expected_root_cause": "unknown",
+    "pred_root_cause": "gstin_typo",
+    "schema_valid": true,
+    "latency_ms": 2275.44,
+    "tokens": 1807,
+    "diagnosis": {
+      "root_cause": "gstin_typo",
+      "confidence": 0.9,
+      "explanation": "The vendor\u2019s GSTIN is missing in the purchase register (empty string) while the GSTR\u20112B invoice lists a valid GSTIN (29NABDH0411V9ZL). This mismatch indicates a GSTIN typo/missing entry in the books.",
+      "recommended_action": "Add or correct the vendor\u2019s GSTIN in the purchase register to match the GSTR\u20112B entry and re\u2011run reconciliation.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 39 & GSTR-1 Amendment \u2014 Supplier GSTIN Typo",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-4: GSTIN Typo Verification",
+        "[4] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:323:294": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "period_mismatch",
+    "expected_root_cause": "period_mismatch",
+    "pred_root_cause": "period_mismatch",
+    "schema_valid": true,
+    "latency_ms": 2522.55,
+    "tokens": 1631,
+    "diagnosis": {
+      "root_cause": "period_mismatch",
+      "confidence": 0.95,
+      "explanation": "The purchase register invoice (book_invoice) has an invoice date of 2026\u201109\u201126, while the corresponding GSTR\u20112B entry has an invoice date of 2026\u201110\u201128. The period specified for reconciliation is 2026\u201110, so the GSTR\u20112B invoice falls within the period but the book invoice does not, leading to a period mismatch.",
+      "recommended_action": "Verify and correct the invoice date in the purchase register to match the GSTR\u20112B entry (or vice\u2011versa) so that both entries align with the reconciliation period. If the date is correct in the register, consider adjusting the period or re\u2011filing the GSTR\u20112B entry for the correct month.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 16(4) CGST Act \u2014 Period Mismatch & Time Limit",
+        "[2] gst_rules.md \u2014 Section 34 & Rule 46 \u2014 Invoice Numbering and Format Differences",
+        "[3] demo_client_sop.md \u2014 SOP-2: Reconciliation Tolerance & Auto-Approve Threshold"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:244:228": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "probable_gstin_typo",
+    "expected_root_cause": "gstin_typo",
+    "pred_root_cause": "gstin_typo",
+    "schema_valid": true,
+    "latency_ms": 1676.7,
+    "tokens": 1319,
+    "diagnosis": {
+      "root_cause": "gstin_typo",
+      "confidence": 0.95,
+      "explanation": "The GSTIN in the purchase register entry (24DKQQU1399R5ZM) fails checksum validation (expected 'O', got 'M') and differs from the GSTIN reported in GSTR\u20112B (24DKQQU1399R7ZM). This indicates a typographical error in the register\u2019s GSTIN field.",
+      "recommended_action": "Correct the GSTIN in the purchase register to match the valid GSTIN from GSTR\u20112B, re\u2011run checksum validation, and update the vendor record accordingly.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 39 & GSTR-1 Amendment \u2014 Supplier GSTIN Typo",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-4: GSTIN Typo Verification",
+        "[4] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:139:128": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "rounding",
+    "expected_root_cause": "rounding",
+    "pred_root_cause": "rounding",
+    "schema_valid": true,
+    "latency_ms": 2220.61,
+    "tokens": 1662,
+    "diagnosis": {
+      "root_cause": "rounding",
+      "confidence": 0.8,
+      "explanation": "The purchase register and GSTR\u20112B entries match on GSTIN, invoice number, date, taxable value and IGST amount, but the total amount differs by \u20b91.00 (80214.70 vs 80213.70). This discrepancy is typical of a rounding error in the total field rather than a tax split, GSTIN typo, period mismatch, or duplicate issue.",
+      "recommended_action": "Re\u2011calculate the total in the GSTR\u20112B entry using the taxable value and IGST to ensure it matches the purchase register, or adjust the rounding rule applied during data entry.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Circular 183/15/2022-GST \u2014 Rounding & Minor Value Differences",
+        "[2] gst_rules.md \u2014 Section 34 & Rule 46 \u2014 Invoice Numbering and Format Differences",
+        "[3] demo_client_sop.md \u2014 SOP-2: Reconciliation Tolerance & Auto-Approve Threshold"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:122:111": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "tax_split_mismatch",
+    "expected_root_cause": "tax_split",
+    "pred_root_cause": "tax_split",
+    "schema_valid": true,
+    "latency_ms": 1417.0,
+    "tokens": 1583,
+    "diagnosis": {
+      "root_cause": "tax_split",
+      "confidence": 0.95,
+      "explanation": "The purchase register records the tax as CGST 5877.45 and SGST 5877.45 (total 11754.90) for the invoice SF10261119, while the GSTR\u20112B entry shows IGST 11754.90 and zero CGST/SGST. This indicates a mismatch in how the tax was split between interstate (IGST) and intrastate (CGST/SGST) components. The GSTIN is valid and the vendor has filed for the period, so the issue is not a filing or GSTIN typo but a tax split error.",
+      "recommended_action": "Verify with the supplier whether the transaction was interstate or intrastate. If intrastate, correct the GSTR\u20112B entry to reflect CGST and SGST of 5877.45 each; if interstate, adjust the purchase register to show IGST of 11754.90 and zero CGST/SGST. Update the filing accordingly and ensure future entries use the correct tax split.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 10 & 12 IGST Act \u2014 Place of Supply & Tax Split (IGST vs CGST+SGST)",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-3: Tax Head Corrections (IGST vs CGST+SGST)"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:306:None": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "duplicate",
+    "expected_root_cause": "duplicate",
+    "pred_root_cause": "duplicate",
+    "schema_valid": true,
+    "latency_ms": 1799.2,
+    "tokens": 1451,
+    "diagnosis": {
+      "root_cause": "duplicate",
+      "confidence": 0.95,
+      "explanation": "The purchase register shows an invoice with normalized number SF7261296, but the GSTR\u20112B does not contain this entry. However, the similar_invoices list includes another invoice (id\u202f305) with the exact same normalized number, indicating that the invoice has already been recorded in GSTR\u20112B under a different reference. Therefore the missing status is due to a duplicate entry rather than a filing or GSTIN issue.",
+      "recommended_action": "Verify the duplicate entry in GSTR\u20112B (id\u202f305). If it is indeed the same transaction, remove the redundant record from the purchase register or adjust the GSTR\u20112B entry to reflect the correct invoice details. Reconcile the books accordingly.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 17(5) & Duplicate Entries",
+        "[2] gst_rules.md \u2014 Section 39 & GSTR-1 Amendment \u2014 Supplier GSTIN Typo",
+        "[3] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:73:66": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "invoice_format",
+    "expected_root_cause": "invoice_format",
+    "pred_root_cause": "invoice_format",
+    "schema_valid": true,
+    "latency_ms": 4258.39,
+    "tokens": 2442,
+    "diagnosis": {
+      "root_cause": "invoice_format",
+      "confidence": 0.85,
+      "explanation": "The purchase register lists the invoice number as \"CM/20260070Z\" (inv_no_norm \"CM20260070Z\"), while the GSTR\u20112B entry shows \"CM/20260070\" (inv_no_norm \"CM20260070\"). This trailing \"Z\" discrepancy causes the system to treat the records as different, leading to a mismatched total (84576.46 vs 84572.96). The GSTIN is valid and the vendor has filed all required returns, so the issue is not a filing or GSTIN error. The mismatch in total is likely a secondary effect of the invoice\u2011number format error, possibly compounded by rounding differences in the ledger entry.",
+      "recommended_action": "Standardise the invoice number format in the purchase register to match the GSTR\u20112B entry (remove the trailing \"Z\" or add it consistently). Re\u2011calculate the total to ensure it matches the sum of taxable value and taxes, and update the ledger accordingly.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 34 & Rule 46 \u2014 Invoice Numbering and Format Differences",
+        "[2] gst_rules.md \u2014 Rule 36(4) CGST Rules \u2014 ITC Restriction on Missing Invoices",
+        "[3] demo_client_sop.md \u2014 SOP-2: Reconciliation Tolerance & Auto-Approve Threshold"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:108:None": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "missing_in_2b",
+    "expected_root_cause": "supplier_not_filed",
+    "pred_root_cause": "supplier_not_filed",
+    "schema_valid": true,
+    "latency_ms": 8933.43,
+    "tokens": 1455,
+    "diagnosis": {
+      "root_cause": "supplier_not_filed",
+      "confidence": 0.95,
+      "explanation": "The supplier\u2019s GSTIN (36PYNJO2587O2ZB) is valid, and the invoice format and amounts appear correct. However, the vendor\u2019s filing history shows that the supplier has not filed returns for the last two months, which explains why the invoice is missing from GSTR\u20112B. No duplicate or period mismatch is evident, and the GSTIN checksum is fine, ruling out gstin_typo, invoice_format, rounding, tax_split, or duplicate causes.",
+      "recommended_action": "Confirm the vendor\u2019s filing status and request them to file the pending returns. If the vendor cannot file, consider manually reconciling the invoice in your books and notifying the tax authorities of the discrepancy.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Rule 36(4) CGST Rules \u2014 ITC Restriction on Missing Invoices",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-1: Payment Hold for Non-Filing Suppliers",
+        "[4] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:None:339": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "missing_in_books",
+    "expected_root_cause": "unknown",
+    "pred_root_cause": "unknown",
+    "schema_valid": true,
+    "latency_ms": 5398.76,
+    "tokens": 1391,
+    "diagnosis": {
+      "root_cause": "unknown",
+      "confidence": 0.6,
+      "explanation": "The invoice appears in GSTR\u20112B but is missing from the purchase register. The vendor\u2019s GSTIN field is empty, preventing a direct match with the supplier GSTIN in the GSTR\u20112B record. No similar invoices are found, and the vendor\u2019s filing history shows no unfiled periods. With no clear indication of a typo, format error, rounding issue, tax split mismatch, supplier non\u2011filing, period mismatch, or duplicate, the most appropriate classification is \u2018unknown\u2019.",
+      "recommended_action": "Verify that the vendor\u2019s GSTIN is correctly entered in the books and that the invoice is recorded under the correct period. If the GSTIN is missing, update the vendor master record. Re\u2011enter the invoice into the purchase register and reconcile the amounts. If the issue persists, consult the vendor for clarification and check for any system or data entry errors.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[2] gst_rules.md \u2014 Section 16(4) CGST Act \u2014 Period Mismatch & Time Limit",
+        "[3] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B",
+        "[4] demo_client_sop.md \u2014 SOP-1: Payment Hold for Non-Filing Suppliers"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:421:387": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "period_mismatch",
+    "expected_root_cause": "period_mismatch",
+    "pred_root_cause": "period_mismatch",
+    "schema_valid": true,
+    "latency_ms": 1838.5,
+    "tokens": 1601,
+    "diagnosis": {
+      "root_cause": "period_mismatch",
+      "confidence": 0.95,
+      "explanation": "The invoice SF9261408 is recorded in the purchase register with an invoice date of 2026\u201109\u201103, but it appears in GSTR\u20112B with an invoice date of 2026\u201110\u201105. The period field for the reconciliation is 2026\u201110, indicating that the GSTR\u20112B entry belongs to the October filing cycle. This mismatch between the invoice date in the books and the date in the GSTR\u20112B leads to a period mismatch root cause.",
+      "recommended_action": "Adjust the period of the purchase register entry to match the GSTR\u20112B filing month (October 2026) or re\u2011file the GSTR\u20112B for the correct month if the invoice was intended for September. Ensure that the invoice date in both records aligns with the filing period to avoid future mismatches.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 16(4) CGST Act \u2014 Period Mismatch & Time Limit",
+        "[2] gst_rules.md \u2014 Section 34 & Rule 46 \u2014 Invoice Numbering and Format Differences",
+        "[3] demo_client_sop.md \u2014 SOP-2: Reconciliation Tolerance & Auto-Approve Threshold"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:271:251": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "probable_gstin_typo",
+    "expected_root_cause": "gstin_typo",
+    "pred_root_cause": "gstin_typo",
+    "schema_valid": true,
+    "latency_ms": 11499.72,
+    "tokens": 1374,
+    "diagnosis": {
+      "root_cause": "gstin_typo",
+      "confidence": 0.95,
+      "explanation": "The GSTIN in the purchase register (33NRNCM4252Y8ZU) fails checksum validation (expected 'Y', got 'U') and differs from the GSTIN in the GSTR\u20112B (33NRNCM4252I8ZU). This mismatch is the sole discrepancy between the two records, while the period, taxable amount, and tax components all match. Vendor filing history shows no unfiled months, ruling out supplier_not_filed, and there are no similar invoices to indicate a duplicate. Therefore the root cause is a GSTIN typo in the register.",
+      "recommended_action": "Correct the GSTIN in the purchase register to the valid value from GSTR\u20112B (33NRNCM4252I8ZU), re\u2011run checksum validation, and update the record to ensure consistency.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 39 & GSTR-1 Amendment \u2014 Supplier GSTIN Typo",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-4: GSTIN Typo Verification",
+        "[4] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:156:145": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "rounding",
+    "expected_root_cause": "rounding",
+    "pred_root_cause": "rounding",
+    "schema_valid": true,
+    "latency_ms": 6800.01,
+    "tokens": 2239,
+    "diagnosis": {
+      "root_cause": "rounding",
+      "confidence": 0.7,
+      "explanation": "The book register and GSTR\u20112B entries match on GSTIN, invoice number, date, taxable value, and tax components. However, the book register shows a total of 102731.84 while GSTR\u20112B shows 102723.84 \u2013 an 8.00\u2011unit discrepancy. Since all other fields are identical, the mismatch is most likely due to a rounding or calculation error in the book register\u2019s total amount.",
+      "recommended_action": "Re\u2011calculate the total for the book register entry (taxable + IGST) and adjust it to 102723.84. Verify the calculation logic in the accounting system to prevent similar rounding errors.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Circular 183/15/2022-GST \u2014 Rounding & Minor Value Differences",
+        "[2] gst_rules.md \u2014 Section 34 & Rule 46 \u2014 Invoice Numbering and Format Differences",
+        "[3] demo_client_sop.md \u2014 SOP-2: Reconciliation Tolerance & Auto-Approve Threshold"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:165:154": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "tax_split_mismatch",
+    "expected_root_cause": "tax_split",
+    "pred_root_cause": "tax_split",
+    "schema_valid": true,
+    "latency_ms": 1724.74,
+    "tokens": 1515,
+    "diagnosis": {
+      "root_cause": "tax_split",
+      "confidence": 0.95,
+      "explanation": "The taxable amount and total amount are identical in both the purchase register and GSTR\u20112B, but the tax components differ: the register records CGST (2320.52) and SGST (2320.53) while GSTR\u20112B records IGST (4641.05) with no CGST/SGST. This indicates a tax split mismatch between the two records.",
+      "recommended_action": "Verify the correct tax classification for the transaction (IGST vs CGST/SGST), adjust the ledger entry to match the GSTR\u20112B tax split, and re\u2011file or amend the GSTR\u20112B entry if necessary.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 10 & 12 IGST Act \u2014 Place of Supply & Tax Split (IGST vs CGST+SGST)",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-3: Tax Head Corrections (IGST vs CGST+SGST)"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:310:None": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "duplicate",
+    "expected_root_cause": "duplicate",
+    "pred_root_cause": "duplicate",
+    "schema_valid": true,
+    "latency_ms": 2827.77,
+    "tokens": 1435,
+    "diagnosis": {
+      "root_cause": "duplicate",
+      "confidence": 0.95,
+      "explanation": "The purchase register contains the invoice SF10/26/1299 (inv_no_norm SF10261299) which is also listed in the similar_invoices array (id 309). Since the invoice is marked as missing in GSTR\u20112B but a matching invoice exists in the similar list, the record is a duplicate entry in the register. The GSTIN is valid and the vendor has filed all required returns, so the issue is not a filing or GSTIN error.",
+      "recommended_action": "Remove or merge the duplicate entry from the purchase register so that only one record for SF10/26/1299 remains, then re\u2011reconcile the register with GSTR\u20112B.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 17(5) & Duplicate Entries",
+        "[2] gst_rules.md \u2014 Section 39 & GSTR-1 Amendment \u2014 Supplier GSTIN Typo",
+        "[3] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:78:71": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "invoice_format",
+    "expected_root_cause": "invoice_format",
+    "pred_root_cause": "invoice_format",
+    "schema_valid": true,
+    "latency_ms": 2761.41,
+    "tokens": 1464,
+    "diagnosis": {
+      "root_cause": "invoice_format",
+      "confidence": 0.95,
+      "explanation": "The purchase register invoice number contains an extra trailing \"X\" (inv_no_raw: \"AB/20260075X\", inv_no_norm: \"AB20260075X\") that is not present in the GSTR\u20112B record (inv_no_raw: \"AB/20260075\", inv_no_norm: \"AB20260075\"). This formatting discrepancy causes the mismatch flagged in the coarse_category. All other fields (GSTIN, dates, amounts, tax split) match exactly, and the vendor has filed all required returns, so the issue is not a GSTIN typo, period mismatch, rounding, tax split, or duplicate. The supplier name difference is a minor formatting variation and does not affect reconciliation.",
+      "recommended_action": "Update the book entry to remove the trailing \"X\" from the invoice number or adjust the reconciliation logic to normalize invoice numbers by stripping non\u2011numeric suffixes before comparison.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 34 & Rule 46 \u2014 Invoice Numbering and Format Differences",
+        "[2] gst_rules.md \u2014 Rule 36(4) CGST Rules \u2014 ITC Restriction on Missing Invoices",
+        "[3] demo_client_sop.md \u2014 SOP-2: Reconciliation Tolerance & Auto-Approve Threshold"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:120:None": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "missing_in_2b",
+    "expected_root_cause": "supplier_not_filed",
+    "pred_root_cause": "supplier_not_filed",
+    "schema_valid": true,
+    "latency_ms": 15593.44,
+    "tokens": 1459,
+    "diagnosis": {
+      "root_cause": "supplier_not_filed",
+      "confidence": 0.92,
+      "explanation": "The invoice is marked as missing in GSTR\u20112B (coarse_category: \"missing_in_2b\"). The GSTIN is valid and the invoice format appears correct, so typographical or formatting errors are unlikely. The vendor\u2019s filing history indicates two months of unfiled returns, which aligns with the October 2026 period of the invoice. No duplicate invoice is detected (similar_invoices have distinct inv_no_norm values). Therefore, the most probable cause is that the supplier has not filed the required GSTR\u20112B for the relevant period, resulting in the invoice\u2019s absence.",
+      "recommended_action": "Verify the vendor\u2019s filing status for October 2026. If the vendor has indeed not filed, request them to submit the return promptly. In the interim, consider manual reconciliation or adjusting your purchase register to reflect the pending vendor filing.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Rule 36(4) CGST Rules \u2014 ITC Restriction on Missing Invoices",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-1: Payment Hold for Non-Filing Suppliers",
+        "[4] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:None:362": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "missing_in_books",
+    "expected_root_cause": "unknown",
+    "pred_root_cause": "gstin_typo",
+    "schema_valid": true,
+    "latency_ms": 3468.66,
+    "tokens": 1897,
+    "diagnosis": {
+      "root_cause": "gstin_typo",
+      "confidence": 0.95,
+      "explanation": "The GSTR\u20112B invoice lists supplier GSTIN \"29GUFBU8073P1Z4\", which fails the standard 15\u2011character checksum validation (numeric value 7 expected, but checksum digit is 4). Additionally, the vendor record has an empty GSTIN field, indicating a missing or incorrect GSTIN entry. This mismatch between the vendor\u2019s GSTIN and the GSTIN in the GSTR\u20112B record is the most likely cause of the discrepancy.",
+      "recommended_action": "Verify the supplier\u2019s correct GSTIN, correct the entry in the vendor master, and update the GSTR\u20112B import to reflect the accurate GSTIN. Re\u2011validate the checksum after correction.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 39 & GSTR-1 Amendment \u2014 Supplier GSTIN Typo",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-4: GSTIN Typo Verification",
+        "[4] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:464:425": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "period_mismatch",
+    "expected_root_cause": "period_mismatch",
+    "pred_root_cause": "period_mismatch",
+    "schema_valid": true,
+    "latency_ms": 10126.26,
+    "tokens": 1510,
+    "diagnosis": {
+      "root_cause": "period_mismatch",
+      "confidence": 0.97,
+      "explanation": "The purchase register entry for invoice SF2/26/1451 is dated 2026\u201109\u201122, while the GSTR\u20112B entry for the same invoice is dated 2026\u201110\u201124. The reconciliation period is 2026\u201110, so the book entry falls outside the period being reconciled, leading to a mismatch. All other fields (GSTIN, amounts, tax components) match and the vendor has filed on time, ruling out other causes.",
+      "recommended_action": "Adjust the book entry date to match the GSTR\u20112B date (or correct the GSTR\u20112B entry) so that both records fall within the same reconciliation period, then re\u2011run the reconciliation.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 16(4) CGST Act \u2014 Period Mismatch & Time Limit",
+        "[2] gst_rules.md \u2014 Section 34 & Rule 46 \u2014 Invoice Numbering and Format Differences",
+        "[3] demo_client_sop.md \u2014 SOP-2: Reconciliation Tolerance & Auto-Approve Threshold"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:281:259": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "probable_gstin_typo",
+    "expected_root_cause": "gstin_typo",
+    "pred_root_cause": "gstin_typo",
+    "schema_valid": true,
+    "latency_ms": 2951.18,
+    "tokens": 1260,
+    "diagnosis": {
+      "root_cause": "gstin_typo",
+      "confidence": 0.95,
+      "explanation": "The GSTIN in the purchase register (07SLKYO9966K4ZD) fails checksum validation and differs from the GSTIN reported in GSTR\u20112B (07SLKYO9906K4ZD). The mismatch is not due to period, rounding, tax split, or duplicate entries, and the vendor has filed all required returns. Therefore the root cause is a typographical error in the GSTIN.",
+      "recommended_action": "Verify the supplier\u2019s correct GSTIN (e.g., via the GST portal or the supplier\u2019s official documents). Update the purchase register to match the valid GSTIN, and if necessary, file an amendment or correction in the GST system to reflect the accurate supplier details.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 39 & GSTR-1 Amendment \u2014 Supplier GSTIN Typo",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-4: GSTIN Typo Verification",
+        "[4] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:157:146": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "rounding",
+    "expected_root_cause": "rounding",
+    "pred_root_cause": "rounding",
+    "schema_valid": true,
+    "latency_ms": 5286.68,
+    "tokens": 1914,
+    "diagnosis": {
+      "root_cause": "rounding",
+      "confidence": 0.95,
+      "explanation": "The book invoice shows a total of 98,903.72 while the GSTR\u20112B records 98,902.72. The taxable value (88,306.00) and IGST (10,596.72) are identical in both records, so the 1.00 difference must stem from a rounding or calculation error in the book entry\u2019s total field.",
+      "recommended_action": "Re\u2011calculate the book invoice total as taxable + IGST (88,306.00 + 10,596.72 = 98,902.72) and adjust the ledger entry to match the GSTR\u20112B amount.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Circular 183/15/2022-GST \u2014 Rounding & Minor Value Differences",
+        "[2] gst_rules.md \u2014 Section 34 & Rule 46 \u2014 Invoice Numbering and Format Differences",
+        "[3] demo_client_sop.md \u2014 SOP-2: Reconciliation Tolerance & Auto-Approve Threshold"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:210:196": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "tax_split_mismatch",
+    "expected_root_cause": "tax_split",
+    "pred_root_cause": "tax_split",
+    "schema_valid": true,
+    "latency_ms": 3584.17,
+    "tokens": 1641,
+    "diagnosis": {
+      "root_cause": "tax_split",
+      "confidence": 0.95,
+      "explanation": "The purchase register (book_invoice) records CGST and SGST of 5,353.98 each (total 10,707.96) while the GSTR\u20112B entry shows IGST of 10,707.96 and zero CGST/SGST. Both records have identical GSTIN, invoice number, date, taxable value and total, confirming the discrepancy is due to incorrect tax component allocation rather than a GSTIN typo, format issue, rounding error, filing status, period mismatch, duplicate, or unknown cause.",
+      "recommended_action": "Re\u2011classify the tax components in the purchase register to match the GSTR\u20112B (or vice\u2011versa if the GSTR\u20112B is incorrect). Update the ledger to reflect the correct tax split and file an amendment if necessary.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 10 & 12 IGST Act \u2014 Place of Supply & Tax Split (IGST vs CGST+SGST)",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-3: Tax Head Corrections (IGST vs CGST+SGST)"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:373:None": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "duplicate",
+    "expected_root_cause": "duplicate",
+    "pred_root_cause": "duplicate",
+    "schema_valid": true,
+    "latency_ms": 1658.59,
+    "tokens": 1217,
+    "diagnosis": {
+      "root_cause": "duplicate",
+      "confidence": 0.95,
+      "explanation": "The invoice with inv_no_norm \"SF2261361\" is listed in the similar_invoices array (id 372), indicating that the same invoice has already been recorded elsewhere. Since the coarse_category is \"missing_in_2b\" and a duplicate exists, the missing entry in GSTR\u20112B is due to this duplicate record rather than a filing or GSTIN issue.",
+      "recommended_action": "Verify the GSTR\u20112B for the duplicate entry (id 372). If it is already present, no further action is needed; otherwise, correct the duplicate entry and ensure the invoice is reconciled once.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 17(5) & Duplicate Entries",
+        "[2] gst_rules.md \u2014 Section 39 & GSTR-1 Amendment \u2014 Supplier GSTIN Typo",
+        "[3] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:81:74": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "invoice_format",
+    "expected_root_cause": "invoice_format",
+    "pred_root_cause": "invoice_format",
+    "schema_valid": true,
+    "latency_ms": 2458.82,
+    "tokens": 1843,
+    "diagnosis": {
+      "root_cause": "invoice_format",
+      "confidence": 0.97,
+      "explanation": "The purchase register invoice number is \"AB/20260078X\" (normalized to \"AB20260078X\"), while the GSTR\u20112B record shows \"AB/20260078\" (normalized to \"AB20260078\"). All other fields (GSTIN, date, taxable value, IGST, CGST, SGST, total) match exactly. The mismatch is solely due to the trailing \"X\" in the book entry, indicating an invoice number format discrepancy.",
+      "recommended_action": "Standardize the invoice number format across both systems\u2014remove the trailing \"X\" from the purchase register entry or update the GSTR\u20112B record to include it\u2014so that the invoice numbers align. Implement validation rules to prevent such format inconsistencies in future entries.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 34 & Rule 46 \u2014 Invoice Numbering and Format Differences",
+        "[2] gst_rules.md \u2014 Rule 36(4) CGST Rules \u2014 ITC Restriction on Missing Invoices",
+        "[3] demo_client_sop.md \u2014 SOP-2: Reconciliation Tolerance & Auto-Approve Threshold"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:121:None": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "missing_in_2b",
+    "expected_root_cause": "supplier_not_filed",
+    "pred_root_cause": "supplier_not_filed",
+    "schema_valid": true,
+    "latency_ms": 2859.06,
+    "tokens": 1277,
+    "diagnosis": {
+      "root_cause": "supplier_not_filed",
+      "confidence": 0.92,
+      "explanation": "The invoice is marked as missing in GSTR\u20112B, and the vendor\u2019s filing history indicates that the supplier has not filed returns for the last two months. The GSTIN is valid and the invoice details are present in the purchase register, so the absence in GSTR\u20112B is due to the supplier\u2019s non\u2011filing for the period.",
+      "recommended_action": "Contact the supplier to confirm that they have filed the return for the relevant period and, if not, request them to file immediately. If the supplier is unable to file, consider filing the invoice on their behalf or raising a manual entry in the system.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Rule 36(4) CGST Rules \u2014 ITC Restriction on Missing Invoices",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-1: Payment Hold for Non-Filing Suppliers",
+        "[4] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:None:404": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "missing_in_books",
+    "expected_root_cause": "unknown",
+    "pred_root_cause": "gstin_typo",
+    "schema_valid": true,
+    "latency_ms": 3113.53,
+    "tokens": 1656,
+    "diagnosis": {
+      "root_cause": "gstin_typo",
+      "confidence": 0.7,
+      "explanation": "The vendor record in the purchase register has an empty GSTIN, while the GSTR\u20112B invoice contains a valid GSTIN (19QZQZI1330C8ZF). This mismatch prevents the system from matching the invoice to the vendor, resulting in the invoice being flagged as missing in the books. The vendor\u2019s filing history shows no unfiled periods, and the invoice format, period, and tax values appear correct, ruling out other causes.",
+      "recommended_action": "Update the vendor\u2019s GSTIN in the books to 19QZQZI1330C8ZF so that it matches the supplier GSTIN on the GSTR\u20112B invoice.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 39 & GSTR-1 Amendment \u2014 Supplier GSTIN Typo",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-4: GSTIN Typo Verification",
+        "[4] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:493:453": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "period_mismatch",
+    "expected_root_cause": "period_mismatch",
+    "pred_root_cause": "period_mismatch",
+    "schema_valid": true,
+    "latency_ms": 1732.87,
+    "tokens": 1448,
+    "diagnosis": {
+      "root_cause": "period_mismatch",
+      "confidence": 0.95,
+      "explanation": "The invoice date in the purchase register is 2026\u201109\u201104, while the GSTR\u20112B entry shows 2026\u201110\u201106. The period field is 2026\u201110, indicating the GSTR\u20112B entry is in the correct period, but the book entry is in September. This date mismatch is the cause of the discrepancy.",
+      "recommended_action": "Verify the correct invoice issuance date. If the invoice was issued in September, correct the GSTR\u20112B entry to 2026\u201109\u201104; if it was issued in October, update the purchase register to 2026\u201110\u201106. Ensure both records reflect the same date before reconciling.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 16(4) CGST Act \u2014 Period Mismatch & Time Limit",
+        "[2] gst_rules.md \u2014 Section 34 & Rule 46 \u2014 Invoice Numbering and Format Differences",
+        "[3] demo_client_sop.md \u2014 SOP-2: Reconciliation Tolerance & Auto-Approve Threshold"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:286:264": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "probable_gstin_typo",
+    "expected_root_cause": "gstin_typo",
+    "pred_root_cause": "gstin_typo",
+    "schema_valid": true,
+    "latency_ms": 1588.01,
+    "tokens": 1119,
+    "diagnosis": {
+      "root_cause": "gstin_typo",
+      "confidence": 0.95,
+      "explanation": "The supplier GSTIN in the purchase register is \"06LNMIH6322R1ZC\" which fails checksum validation (expected 'K', got 'C'). The GSTR\u20112B entry contains a different GSTIN \"06LNMMH6322R1ZC\". The mismatch between the two GSTINs, combined with the checksum error, indicates a typographical error in the GSTIN field.",
+      "recommended_action": "Verify the correct GSTIN for Prabhakar Exports Pvt. Ltd. and update the purchase register and GSTR\u20112B entry accordingly. Re\u2011file the corrected GSTR\u20112B for the period 2026\u201110.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 39 & GSTR-1 Amendment \u2014 Supplier GSTIN Typo",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-4: GSTIN Typo Verification",
+        "[4] demo_client_sop.md \u2014 SOP-5: Unbooked Invoices in GSTR-2B"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:178:166": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "rounding",
+    "expected_root_cause": "rounding",
+    "pred_root_cause": "rounding",
+    "schema_valid": true,
+    "latency_ms": 2175.25,
+    "tokens": 1464,
+    "diagnosis": {
+      "root_cause": "rounding",
+      "confidence": 0.7,
+      "explanation": "The book invoice and GSTR\u20112B invoice have identical supplier GSTIN, invoice number, date, taxable value, and tax components. The only discrepancy is the total amount: 139102.35 in the book versus 139109.60 in GSTR\u20112B, a difference of 7.25. Since the tax amounts are already correctly summed in the GSTR\u20112B record, the mismatch is most plausibly due to a rounding or manual entry error in the book\u2019s total field.",
+      "recommended_action": "Re\u2011calculate the total on the book invoice (taxable + IGST) and update it to 139109.60 to match the GSTR\u20112B record. Verify the entry process to prevent similar rounding errors in future invoices.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Circular 183/15/2022-GST \u2014 Rounding & Minor Value Differences",
+        "[2] gst_rules.md \u2014 Section 34 & Rule 46 \u2014 Invoice Numbering and Format Differences",
+        "[3] demo_client_sop.md \u2014 SOP-2: Reconciliation Tolerance & Auto-Approve Threshold"
+      ]
+    }
+  },
+  "2026:0.25:openai/gpt-oss-20b:270:250": {
+    "model": "openai/gpt-oss-20b",
+    "discrepancy_type": "tax_split_mismatch",
+    "expected_root_cause": "tax_split",
+    "pred_root_cause": "tax_split",
+    "schema_valid": true,
+    "latency_ms": 1643.37,
+    "tokens": 1347,
+    "diagnosis": {
+      "root_cause": "tax_split",
+      "confidence": 0.95,
+      "explanation": "The purchase register records the tax as CGST 3447.92 and SGST 3447.92 (total 6895.84), while the GSTR\u20112B entry shows IGST 6895.84 and zero CGST/SGST. The taxable value and total amount match, but the tax split is inconsistent, indicating a tax\u2011split mismatch between the books and the return.",
+      "recommended_action": "Re\u2011examine the vendor\u2019s invoice to confirm the correct tax regime (IGST vs CGST/SGST) and adjust the purchase register entry accordingly. Update the GSTR\u20112B filing to reflect the correct tax split or file an amendment if necessary.",
+      "citations": [
+        "[1] gst_rules.md \u2014 Section 10 & 12 IGST Act \u2014 Place of Supply & Tax Split (IGST vs CGST+SGST)",
+        "[2] gst_rules.md \u2014 Section 16(2)(aa) CGST Act \u2014 Matching with GSTR-2B",
+        "[3] demo_client_sop.md \u2014 SOP-3: Tax Head Corrections (IGST vs CGST+SGST)"
+      ]
+    }
   }
 }

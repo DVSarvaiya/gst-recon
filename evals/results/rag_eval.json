@@ -1,5 +1,5 @@
 {
-  "mode": "fallback",
+  "mode": "llm",
   "split": "test",
   "in_corpus_total": 18,
   "out_of_corpus_total": 6,
@@ -14,10 +14,10 @@
     "ooc_refusal_rate": 0.8333
   },
   "generation": {
-    "citation_grounded_count": 18,
-    "citation_grounding_rate": 1.0,
-    "ooc_refused_count": 5,
-    "ooc_generation_refusal_rate": 0.8333,
+    "citation_grounded_count": 17,
+    "citation_grounding_rate": 0.9444,
+    "ooc_refused_count": 6,
+    "ooc_generation_refusal_rate": 1.0,
     "fallback_count": 0
   },
   "retrieval_failures": [

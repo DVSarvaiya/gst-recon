@@ -3,6 +3,7 @@ import asyncio
 import json
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -89,7 +90,7 @@ def _citations_grounded(answer: str, retrieved: list[dict[str, Any]]) -> bool:
     return True
 
 
-def evaluate_rag(*, mode: str = "fallback", split: str = "test") -> dict[str, Any]:
+def evaluate_rag(*, mode: str = "fallback", split: str = "test", delay_seconds: float = 0.0) -> dict[str, Any]:
     tenant_id = asyncio.run(_ensure_seeded_db())
     seed_dir = Path(__file__).resolve().parents[1] / "data_gen" / "kb_seed"
     q_file = seed_dir / f"rag_{split}_questions.json"
@@ -159,6 +160,8 @@ def evaluate_rag(*, mode: str = "fallback", split: str = "test") -> dict[str, An
                 fallback_count += 1
             if ret_dicts and _citations_grounded(answer, ret_dicts):
                 gen_grounded += 1
+            if use_llm and ret_dicts and delay_seconds > 0:
+                time.sleep(delay_seconds)
 
         for item in out_of_corpus:
             scope = item.get("scope", "rules")
@@ -190,6 +193,8 @@ def evaluate_rag(*, mode: str = "fallback", split: str = "test") -> dict[str, An
                 fallback_count += 1
             if "not found" in answer.lower():
                 gen_ooc_refused += 1
+            if use_llm and ret_dicts and delay_seconds > 0:
+                time.sleep(delay_seconds)
 
     total_in = len(in_corpus)
     total_ooc = len(out_of_corpus)
@@ -226,10 +231,11 @@ def main() -> None:
     parser.add_argument("--split", choices=["dev", "test"], default="test")
     parser.add_argument("--min-hit-rate", type=float, default=0.85)
     parser.add_argument("--min-ooc-refusal", type=float, default=0.60)
+    parser.add_argument("--delay", type=float, default=0.0)
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
 
-    res = evaluate_rag(mode=args.mode, split=args.split)
+    res = evaluate_rag(mode=args.mode, split=args.split, delay_seconds=args.delay if args.mode == "llm" else 0.0)
     out_path = args.out or Path(
         "evals/results/rag_eval.json" if args.split == "test" else "evals/results/rag_dev_eval.json"
     )
